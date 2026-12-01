@@ -1,0 +1,296 @@
+import { Router } from "express";
+import {
+  Keypair,
+  LAMPORTS_PER_SOL,
+  PublicKey,
+  Transaction,
+} from "@solana/web3.js";
+import {
+  createTransferInstruction,
+  getAssociatedTokenAddressSync,
+  getOrCreateAssociatedTokenAccount,
+  TOKEN_2022_PROGRAM_ID,
+  TOKEN_PROGRAM_ID,
+} from "@solana/spl-token";
+import { connection, readMarket } from "./solana";
+import { getRound, loadStore, persist, recentRounds } from "./store";
+import { engineState, tick, workerPubkey } from "./engine";
+import { getSpot } from "./settle";
+import { env, loadWorkerKeypair } from "./env";
+import { indexerState } from "./indexer";
+import {
+  APP_NAME,
+  FAUCET_AMOUNT_USDC,
+  FAUCET_COOLDOWN_SECONDS,
+  ROUND_SECONDS,
+  USDC_DECIMALS,
+} from "../shared/config";
+import { roundEnd, roundIdAt, roundStart, utcLabel } from "../shared/rounds";
+import type { PositionView, RoundView, Side, Stats } from "../shared/types";
+
+export const api = Router();
+
+function viewFromRecord(rec: ReturnType<typeof getRound>, live: Awaited<ReturnType<typeof readMarket>>, now: number, spot: number | null): RoundView | null {
+  if (!rec) return null;
+  const status = rec.resolution
+    ? "resolved"
+    : rec.failed
+      ? "void"
+      : now < rec.endTs
+        ? "open"
+        : "closed";
+  const priceYes = rec.resolution ? (rec.resolution.side === "yes" ? 1 : 0) : live?.priceYes ?? 0.5;
+  return {
+    ...rec,
+    status,
+    priceYes,
+    reserveYes: live?.reserveYes ?? 0,
+    reserveNo: live?.reserveNo ?? 0,
+    poolUsdc: live?.poolUsdc ?? 0,
+    lEff: live?.lEff ?? 0,
+    secondsLeft: rec.endTs - now,
+    totalLpShares: live?.totalLpShares ?? 0,
+    spotUsd: spot,
+    title: `SOL > $${rec.strikeUsd} at ${utcLabel(rec.endTs)}`,
+  };
+}
+
+api.get("/health", async (_req, res) => {
+  let workerBalance: number | null = null;
+  let worker: string | null = null;
+  try {
+    worker = workerPubkey();
+    if (worker) workerBalance = (await connection.getBalance(new PublicKey(worker))) / LAMPORTS_PER_SOL;
+  } catch {
+    /* ignore */
+  }
+  res.json({
+    ok: true,
+    app: APP_NAME,
+    cluster: env.cluster,
+    rpc: env.rpcUrl,
+    programId: env.programId,
+    collateralMint: env.collateralMint,
+    worker,
+    workerBalance,
+    engine: {
+      lastTickAt: engineState.lastTickAt,
+      lastTickMs: engineState.lastTickMs,
+      lastError: engineState.lastError,
+      skipped: Object.fromEntries(engineState.skipped),
+    },
+    indexer: indexerState,
+    roundsInStore: recentRounds(1000).length,
+    now: Math.floor(Date.now() / 1000),
+  });
+});
+
+api.get("/config", (_req, res) => {
+  res.json({
+    app: APP_NAME,
+    cluster: env.cluster,
+    rpcUrl: env.rpcUrl,
+    programId: env.programId,
+    collateralMint: env.collateralMint,
+    usdcDecimals: USDC_DECIMALS,
+    roundSeconds: ROUND_SECONDS,
+    seedUsdc: env.seedUsdc,
+    faucet: {
+      enabled: env.faucetEnabled,
+      amountUsdc: FAUCET_AMOUNT_USDC,
+      cooldownSeconds: FAUCET_COOLDOWN_SECONDS,
+    },
+  });
+});
+
+api.get("/rounds", async (req, res) => {
+  const limit = Math.min(32, Math.max(1, Number(req.query.limit || 16)));
+  const now = Math.floor(Date.now() / 1000);
+  const cur = roundIdAt(now);
+
+  // include the live round even if it was just created
+  const records = recentRounds(limit);
+  const seen = new Set(records.map((r) => r.roundId));
+  if (!seen.has(cur)) {
+    const live = getRound(cur);
+    if (live) records.unshift(live);
+  }
+
+  let spot: number | null = null;
+  try {
+    spot = await getSpot();
+  } catch {
+    spot = null;
+  }
+
+  const views = await Promise.all(
+    records.slice(0, limit).map(async (r) => {
+      const live = await readMarket(r.marketPda);
+      return viewFromRecord(r, live, now, spot);
+    }),
+  );
+
+  res.json({
+    now,
+    spotUsd: spot,
+    currentRoundId: cur,
+    nextRoundAt: roundEnd(cur),
+    rounds: views.filter(Boolean),
+  });
+});
+
+api.get("/round/:id", async (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isFinite(id)) return res.status(400).json({ error: "bad round id" });
+  const rec = getRound(id);
+  const now = Math.floor(Date.now() / 1000);
+  if (!rec) {
+    return res.json({
+      round: {
+        roundId: id,
+        status: now < roundStart(id) ? "scheduled" : "void",
+        startTs: roundStart(id),
+        endTs: roundEnd(id),
+      },
+      now,
+    });
+  }
+  let spot: number | null = null;
+  try {
+    spot = await getSpot();
+  } catch {
+    spot = null;
+  }
+  const live = await readMarket(rec.marketPda);
+  res.json({ round: viewFromRecord(rec, live, now, spot), now, spotUsd: spot });
+});
+
+api.get("/stats", async (_req, res) => {
+  const s = loadStore();
+  const rounds = Object.values(s.rounds);
+  const now = Math.floor(Date.now() / 1000);
+  const traders = Object.values(s.traders);
+  const stats: Stats = {
+    rounds: rounds.length,
+    openRounds: rounds.filter((r) => !r.resolution && !r.failed && now < r.endTs).length,
+    resolvedRounds: rounds.filter((r) => r.resolution).length,
+    volumeUsdc: traders.reduce((a, t) => a + t.volumeUsdc, 0),
+    traders: traders.length,
+    trades: traders.reduce((a, t) => a + t.trades, 0),
+    seedUsdc: rounds.reduce((a, r) => a + r.seedUsdc, 0),
+    accuracyPct: null,
+  };
+  res.json(stats);
+});
+
+api.get("/leaderboard", (req, res) => {
+  const limit = Math.min(100, Math.max(1, Number(req.query.limit || 25)));
+  const rows = Object.values(loadStore().traders)
+    .sort((a, b) => b.volumeUsdc - a.volumeUsdc)
+    .slice(0, limit);
+  res.json({ traders: rows });
+});
+
+api.get("/positions", async (req, res) => {
+  const wallet = String(req.query.wallet || "");
+  try {
+    new PublicKey(wallet);
+  } catch {
+    return res.status(400).json({ error: "bad wallet" });
+  }
+  const now = Math.floor(Date.now() / 1000);
+  const rounds = recentRounds(12);
+
+  const balances = new Map<string, number>();
+  for (const programId of [TOKEN_PROGRAM_ID, TOKEN_2022_PROGRAM_ID]) {
+    try {
+      const accs = await connection.getParsedTokenAccountsByOwner(new PublicKey(wallet), { programId });
+      for (const a of accs.value) {
+        const info = a.account.data as any;
+        const mint = info?.parsed?.info?.mint as string;
+        const amt = Number(info?.parsed?.info?.tokenAmount?.uiAmountString || 0);
+        if (mint) balances.set(mint, amt);
+      }
+    } catch {
+      /* ignore */
+    }
+  }
+
+  const positions: PositionView[] = [];
+  for (const r of rounds) {
+    const yes = balances.get(r.yesMint) || 0;
+    const no = balances.get(r.noMint) || 0;
+    if (yes <= 0 && no <= 0) continue;
+    const claimable = Boolean(r.resolution);
+    const winningsUsdc = r.resolution
+      ? r.resolution.side === "yes"
+        ? yes
+        : no
+      : 0;
+    positions.push({ roundId: r.roundId, yes, no, claimable, winningsUsdc });
+  }
+  res.json({ wallet, positions, now });
+});
+
+api.post("/faucet", async (req, res) => {
+  if (!env.faucetEnabled) return res.status(403).json({ error: "faucet disabled" });
+  const wallet = String(req.body?.wallet || "");
+  let owner: PublicKey;
+  try {
+    owner = new PublicKey(wallet);
+  } catch {
+    return res.status(400).json({ error: "bad wallet" });
+  }
+
+  const s = loadStore();
+  const now = Math.floor(Date.now() / 1000);
+  const last = s.faucet[wallet] || 0;
+  if (now - last < FAUCET_COOLDOWN_SECONDS) {
+    return res.status(429).json({
+      error: "faucet cooldown",
+      retryInSeconds: FAUCET_COOLDOWN_SECONDS - (now - last),
+    });
+  }
+  if (s.faucetTotalUsdc + FAUCET_AMOUNT_USDC > 6000) {
+    return res.status(503).json({ error: "faucet empty — ask in the hackathon chat" });
+  }
+
+  try {
+    const payer = loadWorkerKeypair();
+    const mint = new PublicKey(env.collateralMint);
+    const mintInfo = await connection.getAccountInfo(mint);
+    const tokenProgram = mintInfo?.owner.equals(TOKEN_2022_PROGRAM_ID) ? TOKEN_2022_PROGRAM_ID : TOKEN_PROGRAM_ID;
+
+    const from = await getOrCreateAssociatedTokenAccount(connection, payer, mint, payer.publicKey, false, "confirmed", undefined, tokenProgram);
+    const to = await getOrCreateAssociatedTokenAccount(connection, payer, mint, owner, false, "confirmed", undefined, tokenProgram);
+
+    const amount = BigInt(Math.round(FAUCET_AMOUNT_USDC * 10 ** USDC_DECIMALS));
+    const tx = new Transaction().add(
+      createTransferInstruction(from.address, to.address, payer.publicKey, amount, [], tokenProgram),
+    );
+    tx.feePayer = payer.publicKey;
+    const { blockhash } = await connection.getLatestBlockhash("confirmed");
+    tx.recentBlockhash = blockhash;
+    tx.sign(payer);
+    const sig = await connection.sendRawTransaction(tx.serialize(), { skipPreflight: false });
+    await connection.confirmTransaction(sig, "confirmed");
+
+    s.faucet[wallet] = now;
+    s.faucetTotalUsdc += FAUCET_AMOUNT_USDC;
+    persist();
+    res.json({ ok: true, signature: sig, amountUsdc: FAUCET_AMOUNT_USDC });
+  } catch (e) {
+    console.error("[faucet] failed:", e);
+    res.status(500).json({ error: (e as Error).message });
+  }
+});
+
+/** Manual tick for demos / cron fallbacks. Guarded by a bearer token. */
+api.post("/tick", async (req, res) => {
+  const secret = process.env.CRON_SECRET;
+  if (secret && req.headers.authorization !== `Bearer ${secret}`) {
+    return res.status(401).json({ error: "unauthorized" });
+  }
+  await tick();
+  res.json({ ok: true, at: Date.now() });
+});

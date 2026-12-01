@@ -1,0 +1,297 @@
+import { Keypair, LAMPORTS_PER_SOL, PublicKey } from "@solana/web3.js";
+import { getAssociatedTokenAddressSync } from "@solana/spl-token";
+import { env, loadWorkerKeypair } from "./env";
+import { connection, readMarket, signingClient } from "./solana";
+import { allRounds, getRound, putRound } from "./store";
+import { getSettlementCandle, getSpot } from "./settle";
+import {
+  MIN_MARKET_SECONDS,
+  PM_AMM_PROGRAM_ID,
+  ROUND_SECONDS,
+} from "../shared/config";
+import { marketName, roundEnd, roundIdAt, roundStart, strikeFromSpot } from "../shared/rounds";
+import type { RoundRecord, Side } from "../shared/types";
+
+let worker: Keypair | null = null;
+let client: ReturnType<typeof signingClient> | null = null;
+
+export const engineState = {
+  startedAt: Date.now(),
+  lastTickAt: 0,
+  lastTickMs: 0,
+  lastError: null as string | null,
+  creating: new Set<number>(),
+  resolving: new Set<number>(),
+  accrueAt: new Map<string, number>(),
+  recycleAt: new Map<string, number>(),
+  skipped: new Map<number, string>(),
+};
+
+function getClient() {
+  if (client) return client;
+  worker = loadWorkerKeypair();
+  client = signingClient(worker);
+  return client;
+}
+
+export function workerPubkey(): string | null {
+  try {
+    return (worker || loadWorkerKeypair()).publicKey.toBase58();
+  } catch {
+    return null;
+  }
+}
+
+async function ensureSol(min = 0.03): Promise<boolean> {
+  const pk = getClient().walletPubkey();
+  const bal = await connection.getBalance(pk);
+  if (bal < min * LAMPORTS_PER_SOL) {
+    console.warn(`[engine] worker ${pk.toBase58()} has ${(bal / LAMPORTS_PER_SOL).toFixed(4)} SOL — skipping creation`);
+    return false;
+  }
+  return true;
+}
+
+async function collateralBalance(): Promise<number> {
+  try {
+    const pk = getClient().walletPubkey();
+    const ata = getAssociatedTokenAddressSync(new PublicKey(env.collateralMint), pk);
+    const b = await connection.getTokenAccountBalance(ata);
+    return Number(b.value.uiAmountString || 0);
+  } catch {
+    return 0;
+  }
+}
+
+let lastTopUp = 0;
+/**
+ * Devnet treasury top-up. The pm-AMM hackathon faucet gives 1,000 mUSDC per
+ * wallet per hour; the round engine spends ~$10 per round, so an hourly pull
+ * keeps the demo alive without manual intervention.
+ */
+async function maybeTopUp(): Promise<void> {
+  if (!env.autoTopUp) return;
+  const now = Math.floor(Date.now() / 1000);
+  if (now - lastTopUp < 1800) return;
+  const bal = await collateralBalance();
+  if (bal >= env.seedUsdc * 10) return;
+  lastTopUp = now;
+  try {
+    const pk = getClient().walletPubkey().toBase58();
+    const res = await fetch(env.topUpUrl, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ wallet: pk }),
+    });
+    const body = (await res.json().catch(() => ({}))) as any;
+    if (res.ok) console.log(`[engine] treasury topped up from ${env.topUpUrl}`);
+    else console.warn(`[engine] top-up refused: ${body?.error || res.status}`);
+  } catch (e) {
+    console.warn("[engine] top-up failed:", (e as Error).message);
+  }
+}
+
+export async function ensureRound(roundId: number): Promise<RoundRecord | null> {
+  const existing = getRound(roundId);
+  if (existing) return existing;
+  if (engineState.creating.has(roundId)) return null;
+
+  const now = Math.floor(Date.now() / 1000);
+  const start = roundStart(roundId);
+  const end = roundEnd(roundId);
+
+  if (now < start) return null;
+  if (end - now < MIN_MARKET_SECONDS) {
+    engineState.skipped.set(roundId, "too late to open a market");
+    return null;
+  }
+  if (!(await ensureSol())) return null;
+  await maybeTopUp();
+  const usdc = await collateralBalance();
+  if (usdc < env.seedUsdc) {
+    engineState.skipped.set(roundId, `treasury has ${usdc.toFixed(2)} mUSDC`);
+    console.warn(`[engine] treasury low (${usdc.toFixed(2)} mUSDC) — waiting for top-up`);
+    return null;
+  }
+
+  engineState.creating.add(roundId);
+  try {
+    const spot = await getSpot();
+    const strike = strikeFromSpot(spot);
+    const name = marketName(strike, end);
+    const c = getClient();
+
+    const res = await c.send.createMarket({
+      name,
+      durationSecs: end - now,
+      initialPriceBps: 5000,
+      depositUsdc: env.seedUsdc,
+    });
+
+    const rec: RoundRecord = {
+      roundId,
+      marketId: Number(res.marketId),
+      marketPda: res.marketPda,
+      yesMint: c.yesMint(new PublicKey(res.marketPda)).toBase58(),
+      noMint: c.noMint(new PublicKey(res.marketPda)).toBase58(),
+      strikeUsd: strike,
+      startTs: start,
+      endTs: end,
+      createdAt: now,
+      createSig: res.signature,
+      seedUsdc: env.seedUsdc,
+      authority: c.walletPubkey().toBase58(),
+    };
+    putRound(rec);
+    console.log(
+      `[engine] opened round ${roundId} · SOL > $${strike} · market ${res.marketPda} · tx ${res.signature}`,
+    );
+    return rec;
+  } catch (e) {
+    const msg = (e as Error).message || String(e);
+    engineState.lastError = msg;
+    console.error(`[engine] create round ${roundId} failed:`, msg.slice(0, 400));
+    return null;
+  } finally {
+    engineState.creating.delete(roundId);
+  }
+}
+
+export async function resolveRound(rec: RoundRecord): Promise<void> {
+  if (rec.resolution || rec.failed) return;
+  if (engineState.resolving.has(rec.roundId)) return;
+
+  const now = Math.floor(Date.now() / 1000);
+  if (now < rec.endTs + 3) return;
+
+  engineState.resolving.add(rec.roundId);
+  try {
+    const candle = await getSettlementCandle(rec.endTs);
+    if (!candle) {
+      if (now > rec.endTs + 1800) {
+        putRound({ ...rec, failed: "settlement candle unavailable" });
+        console.error(`[engine] round ${rec.roundId} void: no settlement candle`);
+      }
+      return;
+    }
+
+    const side: Side = candle.price > rec.strikeUsd ? "yes" : "no";
+    const c = getClient();
+    const sig = await c.send.resolveMarket(new PublicKey(rec.marketPda), side);
+
+    putRound({
+      ...rec,
+      resolution: {
+        side,
+        price: candle.price,
+        candleOpen: candle.candleOpen,
+        candle: candle.candle,
+        source: candle.source,
+        txSig: sig,
+        resolvedAt: Math.floor(Date.now() / 1000),
+      },
+    });
+    console.log(
+      `[engine] resolved round ${rec.roundId}: ${side.toUpperCase()} (SOL $${candle.price.toFixed(2)} vs $${rec.strikeUsd}) tx ${sig}`,
+    );
+  } catch (e) {
+    const msg = (e as Error).message || String(e);
+    engineState.lastError = msg;
+    console.error(`[engine] resolve round ${rec.roundId} failed:`, msg.slice(0, 300));
+  } finally {
+    engineState.resolving.delete(rec.roundId);
+  }
+}
+
+async function recycleLp(rec: RoundRecord) {
+  if (!rec.resolution) return;
+  const now = Math.floor(Date.now() / 1000);
+  if (now < rec.resolution.resolvedAt + 45) return;
+  const last = engineState.recycleAt.get(rec.marketPda) || 0;
+  if (last && now - last < 3600) return;
+  engineState.recycleAt.set(rec.marketPda, now);
+
+  const c = getClient();
+  const market = new PublicKey(rec.marketPda);
+  try {
+    await c.send.claimLpResiduals(market);
+  } catch (e) {
+    // no residuals / already claimed — fine
+  }
+  try {
+    await c.send.claimWinnings(market);
+    console.log(`[engine] recycled LP capital for round ${rec.roundId}`);
+  } catch (e) {
+    // nothing to claim
+  }
+}
+
+async function accrueOpen(rec: RoundRecord) {
+  if (rec.resolution || rec.failed) return;
+  const now = Math.floor(Date.now() / 1000);
+  if (now >= rec.endTs) return;
+  const last = engineState.accrueAt.get(rec.marketPda) || 0;
+  if (now - last < 240) return;
+  engineState.accrueAt.set(rec.marketPda, now);
+  try {
+    await getClient().send.accrue(new PublicKey(rec.marketPda));
+  } catch {
+    /* best effort */
+  }
+}
+
+export async function tick(): Promise<void> {
+  const t0 = Date.now();
+  const now = Math.floor(Date.now() / 1000);
+  try {
+    const cur = roundIdAt(now);
+
+    // 1) resolve anything due
+    for (const r of allRounds()) {
+      if (r.resolution || r.failed) continue;
+      if (now < r.endTs + 3) continue;
+      await resolveRound(r);
+    }
+
+    // 2) open the current round (and the next one once we are 60s from the end)
+    await ensureRound(cur);
+    if (roundEnd(cur) - now < 60) await ensureRound(cur + 1);
+
+    // 3) keep markets warm, sample prices, recycle LP capital
+    for (const r of allRounds().slice(0, 8)) {
+      await accrueOpen(r);
+      if (!r.resolution && !r.failed) {
+        const live = await readMarket(r.marketPda, 2000);
+        if (live) {
+          const hist = r.priceHistory || [];
+          const last = hist[hist.length - 1];
+          if (!last || now - last.t >= 20) {
+            putRound({ ...r, priceHistory: [...hist, { t: now, p: Number(live.priceYes.toFixed(4)) }].slice(-160) });
+          }
+        }
+      }
+      await recycleLp(r);
+    }
+  } catch (e) {
+    engineState.lastError = (e as Error).message;
+    console.error("[engine] tick failed:", e);
+  } finally {
+    engineState.lastTickAt = Date.now();
+    engineState.lastTickMs = Date.now() - t0;
+  }
+}
+
+let timer: NodeJS.Timeout | null = null;
+
+export function startEngine(intervalMs = 15_000) {
+  if (timer) return;
+  console.log(`[engine] starting · program ${PM_AMM_PROGRAM_ID} · round ${ROUND_SECONDS}s · seed $${env.seedUsdc}`);
+  void tick();
+  timer = setInterval(() => void tick(), intervalMs);
+  timer.unref?.();
+}
+
+export function stopEngine() {
+  if (timer) clearInterval(timer);
+  timer = null;
+}

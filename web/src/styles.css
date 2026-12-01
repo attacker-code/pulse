@@ -1,0 +1,110 @@
+@import "tailwindcss";
+
+@theme {
+  --color-ink: #060708;
+  --color-panel: #0d0f12;
+  --color-panel2: #12151a;
+  --color-line: #1e232b;
+  --color-line2: #2a313b;
+  --color-mute: #7c8798;
+  --color-dim: #4d5665;
+  --color-lime: #c9ff3d;
+  --color-lime-dim: #9fcc2f;
+  --color-yes: #4ade80;
+  --color-no: #ff6b6b;
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Inter, sans-serif;
+  --font-mono: "SF Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+:root {
+  color-scheme: dark;
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+  background: var(--color-ink);
+  color: #eef1f5;
+}
+
+body {
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+::selection {
+  background: var(--color-lime);
+  color: #060708;
+}
+
+.num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+}
+
+.grid-bg {
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.035) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.035) 1px, transparent 1px);
+  background-size: 56px 56px;
+  mask-image: radial-gradient(ellipse 80% 55% at 50% 0%, #000 40%, transparent 100%);
+}
+
+.glow-lime {
+  box-shadow: 0 0 0 1px rgba(201, 255, 61, 0.25), 0 12px 48px -18px rgba(201, 255, 61, 0.45);
+}
+
+.panel {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.025), rgba(255, 255, 255, 0)) , var(--color-panel);
+  border: 1px solid var(--color-line);
+  border-radius: 18px;
+}
+
+.hairline {
+  border-color: var(--color-line);
+}
+
+.ticker-mask {
+  mask-image: linear-gradient(to right, transparent, #000 8%, #000 92%, transparent);
+}
+
+@keyframes pulseDot {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.35; transform: scale(0.85); }
+}
+.live-dot {
+  animation: pulseDot 2.4s ease-in-out infinite;
+}
+
+@keyframes rise {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.rise { animation: rise 0.45s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+
+/* wallet adapter modal tuned to the theme */
+.wallet-adapter-modal-wrapper {
+  background: #0d0f12 !important;
+  border: 1px solid #1e232b !important;
+  border-radius: 18px !important;
+  box-shadow: 0 40px 80px -20px rgba(0, 0, 0, 0.8) !important;
+}
+.wallet-adapter-modal-title { color: #eef1f5 !important; font-weight: 600 !important; }
+.wallet-adapter-button {
+  background: var(--color-lime) !important;
+  color: #060708 !important;
+  font-weight: 700 !important;
+  border-radius: 999px !important;
+  height: 42px !important;
+  padding: 0 18px !important;
+  font-size: 13px !important;
+}
+.wallet-adapter-button:not([disabled]):hover { background: #d7ff66 !important; }
+.wallet-adapter-modal-list .wallet-adapter-button {
+  background: #12151a !important;
+  color: #eef1f5 !important;
+  border: 1px solid #1e232b !important;
+}
