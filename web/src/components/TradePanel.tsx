@@ -249,16 +249,16 @@ export function TradePanel({
         </div>
       </div>
 
-      <div className="flex items-center justify-between px-1 text-[11px]">
-        <span className="text-dim">You receive</span>
-        <span className="num text-mute">
+      <div className="flex items-center justify-between gap-3 px-1 text-[11px]">
+        <span className="shrink-0 text-dim">Quote</span>
+        <span className="num text-right text-mute">
           {simBusy
             ? "quoting…"
             : simOut != null
               ? `≈ ${out.toFixed(2)} ${side.toUpperCase()} @ ${avgCents}¢`
               : wallet.publicKey
-                ? `price ${Math.round(price * 100)}¢ · quoting…`
-                : `price ${Math.round(price * 100)}¢ · connect for an exact quote`}
+                ? `${Math.round(price * 100)}¢ · quoting…`
+                : `${Math.round(price * 100)}¢ · connect for quote`}
           {!simBusy && q.impact > 0.002 ? ` · ${(q.impact * 100).toFixed(1)}% impact` : ""}
         </span>
       </div>

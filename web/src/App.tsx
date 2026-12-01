@@ -240,7 +240,7 @@ export default function App({ rpcUrl }: { rpcUrl: string }) {
           </div>
           <div className="hidden items-center gap-4 sm:flex">
             <span>{stats ? `${stats.trades} ${stats.trades === 1 ? "trade" : "trades"}` : ""}</span>
-            <span>{stats ? `${stats.traders} traders` : ""}</span>
+            <span>{stats ? `${stats.traders} ${stats.traders === 1 ? "trader" : "traders"}` : ""}</span>
             <span className="text-mute">settlement: coinbase 1m close</span>
           </div>
         </div>
