@@ -1,5 +1,9 @@
 # Pulse — hackathon submission
 
+**Live:** https://pulse-markets.fly.dev · **Repo:** https://github.com/attacker-code/pulse
+
+Built with the pm-AMM by PREDICT, hosted on Fly.io, RPC by Helius.
+
 ## One line
 
 **Pulse turns prediction markets into a 15-minute product: a new SOL market every quarter hour, priced by the pm-AMM and settled from a 1-minute candle close.**

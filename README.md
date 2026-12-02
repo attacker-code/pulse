@@ -2,9 +2,12 @@
 
 **The market closes every 15 minutes.**
 
+**Live on devnet:** https://pulse-markets.fly.dev  
+**Repo:** https://github.com/attacker-code/pulse
+
 Pulse opens a fresh prediction market at :00, :15, :30 and :45 UTC — *“Will SOL be above $73 at 20:30 UTC?”* — and settles it from the close of the 1-minute SOL-USD candle. Liquidity comes from the [pm-AMM](https://predict-pm-amm.dev), the Paradigm prediction-market AMM whose losses stay uniform in price **and** time.
 
-Built for **Solana’s Perps and Prediction Markets hackathon** (Dec 1–8, 2026).
+Built for **Solana’s Perps and Prediction Markets hackathon** (Dec 1–8, 2026). Hosted on Fly.io, RPC by Helius.
 
 - **Program (pm-AMM):** `GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y`
 - **Collateral (devnet mUSDC):** `3WQ8hCqTNwjrh8WzE2XyoZoUrd1miPcwWfMkmFPUMEWZ`
