@@ -3,7 +3,7 @@ WORKDIR /app
 ARG VITE_RPC_URL=https://api.devnet.solana.com
 ENV VITE_RPC_URL=$VITE_RPC_URL
 COPY package*.json ./
-RUN npm ci
+RUN npm install --no-audit --no-fund
 COPY . .
 RUN npm run build
 

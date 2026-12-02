@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Pulse — 15-minute prediction markets on SOL, auto-settled by Pyth, powered by the pm-AMM.",
+  "description": "Pulse \u2014 15-minute prediction markets on SOL, auto-settled by Pyth, powered by the pm-AMM.",
   "scripts": {
     "dev": "concurrently -n api,web -c cyan,magenta \"tsx watch server/index.ts\" \"vite\"",
     "dev:api": "tsx watch server/index.ts",
@@ -46,5 +46,9 @@
     "tailwindcss": "^4.3.5",
     "typescript": "^5.9.3",
     "vite": "^8.4.0"
+  },
+  "optionalDependencies": {
+    "bufferutil": "^4.0.9",
+    "utf-8-validate": "^6.0.5"
   }
 }
