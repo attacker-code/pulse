@@ -4,8 +4,7 @@ import { useWalletModal } from "@solana/wallet-adapter-react-ui";
 import { PublicKey } from "@solana/web3.js";
 import type { RoundView, Side, PositionView } from "@shared/types";
 import { usd } from "@shared/format";
-import { api, type AppConfig } from "../lib/api";
-import {
+import { api, type AppConfig } from "../lib/api";import {
   friendlyError,
   makePmClient,
   quote,
@@ -39,6 +38,7 @@ export function TradePanel({
   const [busy, setBusy] = useState<null | "buy" | "claim" | "sell">(null);
   const [simOut, setSimOut] = useState<number | null>(null);
   const [simBusy, setSimBusy] = useState(false);
+  const [faucetBusy, setFaucetBusy] = useState(false);
 
   const amt = Math.max(0, Number(amount) || 0);
   const q = useMemo(
@@ -83,6 +83,23 @@ export function TradePanel({
       clearTimeout(t);
     };
   }, [amt, side, open, round.marketPda, round.lEff, round.yesMint, round.noMint, wallet.publicKey, connection, config]);
+
+  async function getFunds() {
+    if (!wallet.publicKey) {
+      setVisible(true);
+      return;
+    }
+    setFaucetBusy(true);
+    try {
+      const r = await api.faucet(wallet.publicKey.toBase58());
+      onToast(`+${r.amountUsdc} mUSDC${(r as any).sol ? " + 0.05 SOL" : ""} · ${r.signature.slice(0, 8)}…`);
+      onDone();
+    } catch (e) {
+      onToast((e as Error).message, "error");
+    } finally {
+      setFaucetBusy(false);
+    }
+  }
 
   async function buy() {
     if (!wallet.publicKey) {
@@ -261,6 +278,14 @@ export function TradePanel({
           {!simBusy && q.impact > 0.002 ? ` · ${(q.impact * 100).toFixed(1)}% impact` : ""}
         </span>
       </div>
+
+      <button
+        onClick={getFunds}
+        disabled={faucetBusy}
+        className="w-full text-center text-[11px] text-lime/90 underline decoration-lime/30 underline-offset-2 hover:text-lime disabled:opacity-50"
+      >
+        {faucetBusy ? "sending test funds…" : "Need test funds? Get 25 mUSDC (+ SOL for fees)"}
+      </button>
 
       <button
         onClick={buy}

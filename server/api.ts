@@ -314,8 +314,9 @@ api.post("/faucet", async (req, res) => {
   }
   const ip = clientIp(req);
   const lastIp = faucetIps.get(ip) || 0;
-  if (now - lastIp < 300) {
-    return res.status(429).json({ error: "faucet IP cooldown", retryInSeconds: 300 - (now - lastIp) });
+  // Light anti-hammer throttle; the per-wallet and global caps do the real work.
+  if (now - lastIp < 10) {
+    return res.status(429).json({ error: "faucet cooldown", retryInSeconds: 10 - (now - lastIp) });
   }
 
   try {
