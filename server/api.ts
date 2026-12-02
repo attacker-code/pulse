@@ -348,6 +348,76 @@ api.post("/faucet", async (req, res) => {
   }
 });
 
+/** Ops: recover all of a wallet's positions by finding markets that hold its mints. */
+api.post("/admin/recover-wallet", async (req, res) => {
+  const secret = process.env.ADMIN_SECRET;
+  if (!secret || req.headers.authorization !== `Bearer ${secret}`) {
+    return res.status(401).json({ error: "unauthorized" });
+  }
+  let owner: PublicKey;
+  try {
+    owner = new PublicKey(String(req.query.wallet || ""));
+  } catch {
+    return res.status(400).json({ error: "bad wallet" });
+  }
+
+  const mints = new Set<string>();
+  for (const tokenProgram of [TOKEN_PROGRAM_ID, TOKEN_2022_PROGRAM_ID]) {
+    try {
+      const accs = await connection.getParsedTokenAccountsByOwner(owner, { programId: tokenProgram });
+      for (const a of accs.value) {
+        const info = (a.account.data as any)?.parsed?.info;
+        const mint = info?.mint as string;
+        if (mint && mint !== env.collateralMint) mints.add(mint);
+      }
+    } catch {
+      /* ignore */
+    }
+  }
+
+  const found: number[] = [];
+  const markets: string[] = [];
+  for (const mint of mints) {
+    for (const offset of [80, 112]) {
+      // 80 = yesMint, 112 = noMint in the Market account layout
+      let accounts: { pubkey: PublicKey }[] = [];
+      try {
+        const res = await connection.getProgramAccounts(programId, {
+          filters: [{ dataSize: 592 }, { memcmp: { offset, bytes: mint } }],
+        });
+        accounts = res as unknown as { pubkey: PublicKey }[];
+      } catch (e) {
+        console.warn("[recover] getProgramAccounts failed:", (e as Error).message.slice(0, 120));
+        continue;
+      }
+      for (const { pubkey } of accounts) {
+        const live = await readMarket(pubkey.toBase58(), 0);
+        if (!live || !live.name.startsWith("SOL > $")) continue;
+        const roundId = roundIdAt(live.endTs - 1);
+        markets.push(pubkey.toBase58());
+        if (getRound(roundId)) continue;
+        putRound({
+          roundId,
+          marketId: 0,
+          marketPda: pubkey.toBase58(),
+          yesMint: deriveYesMint(programId, pubkey).toBase58(),
+          noMint: deriveNoMint(programId, pubkey).toBase58(),
+          strikeUsd: live.strikeUsd ?? 0,
+          startTs: live.startTs || roundStart(roundId),
+          endTs: live.endTs,
+          createdAt: live.startTs || roundStart(roundId),
+          createSig: "recovered-wallet",
+          seedUsdc: 0,
+          authority: "",
+        });
+        found.push(roundId);
+      }
+    }
+  }
+  persist();
+  res.json({ ok: true, mints: [...mints], markets: [...new Set(markets)], found: [...new Set(found)] });
+});
+
 /** Ops: rebuild missing rounds from chain state (after a store loss/seed race). */
 api.post("/admin/reconcile", async (req, res) => {
   const secret = process.env.ADMIN_SECRET;
