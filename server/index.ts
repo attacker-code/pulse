@@ -41,7 +41,7 @@ const server = app.listen(env.port, () => {
   const worker = workerPubkey();
   console.log(`\n  ◉ Pulse — ${env.cluster}`);
   console.log(`  api      http://localhost:${env.port}/api/health`);
-  console.log(`  rpc      ${env.rpcUrl}`);
+  console.log(`  rpc      ${env.rpcUrl.replace(/([?&]api-key=)[^&]+/, "$1***")}`);
   console.log(`  program  ${env.programId}`);
   console.log(`  worker   ${worker || "(no keypair)"}`);
   if (worker) {

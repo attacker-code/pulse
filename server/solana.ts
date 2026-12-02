@@ -1,12 +1,17 @@
-import { Connection, Keypair, PublicKey } from "@solana/web3.js";
+import { ComputeBudgetProgram, Connection, Keypair, PublicKey, Transaction, TransactionInstruction } from "@solana/web3.js";
 import { AnchorProvider, Wallet } from "./anchor";
 import { PmAmmClient, i80f48ToNumber, poolValue, priceFromReserves } from "./pmamm";
 import type { PmAmmClientT } from "./pmamm";
 import { env } from "./env";
 
+/** Every RPC call gets a hard timeout so a single hung request can't freeze the engine. */
+const fetchWithTimeout = ((input: any, init: any = {}) =>
+  fetch(input, { ...init, signal: AbortSignal.timeout(20_000) })) as any;
+
 export const connection = new Connection(env.rpcUrl, {
   commitment: "confirmed",
   confirmTransactionInitialTimeout: 60_000,
+  fetch: fetchWithTimeout,
 });
 
 export const programId = new PublicKey(env.programId);
@@ -20,6 +25,32 @@ export function signingClient(kp: Keypair): PmAmmClientT {
     preflightCommitment: "confirmed",
   });
   return PmAmmClient.fromProvider(provider, programId, collateralMint);
+}
+
+/**
+ * Sign, send and confirm with the blockheight strategy (HTTP polling).
+ * Anchor's default path uses a WebSocket signature subscription, which is the
+ * one thing that can hang forever on a headless host.
+ */
+export async function sendAndConfirm(kp: Keypair, ixs: TransactionInstruction[]): Promise<string> {
+  const tx = new Transaction().add(
+    ComputeBudgetProgram.setComputeUnitLimit({ units: 1_400_000 }),
+    ...ixs,
+  );
+  tx.feePayer = kp.publicKey;
+  const { blockhash, lastValidBlockHeight } = await connection.getLatestBlockhash("confirmed");
+  tx.recentBlockhash = blockhash;
+  tx.sign(kp);
+  const sig = await connection.sendRawTransaction(tx.serialize(), {
+    skipPreflight: false,
+    maxRetries: 3,
+  });
+  const conf = await connection.confirmTransaction(
+    { signature: sig, blockhash, lastValidBlockHeight },
+    "confirmed",
+  );
+  if (conf.value.err) throw new Error(`transaction ${sig} failed: ${JSON.stringify(conf.value.err)}`);
+  return sig;
 }
 
 export interface LiveMarket {

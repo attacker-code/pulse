@@ -1,6 +1,6 @@
 import { PublicKey } from "@solana/web3.js";
 import { env } from "./env";
-import { readMarket, signingClient } from "./solana";
+import { readMarket, sendAndConfirm, signingClient } from "./solana";
 import { allRounds } from "./store";
 import { getSpot } from "./settle";
 import { loadWorkerKeypair } from "./env";
@@ -79,13 +79,16 @@ export async function priceRound(rec: RoundRecord): Promise<void> {
   const amount = Math.min(env.pricerClipUsdc, Math.max(0.2, Math.abs(edge) * 2));
 
   try {
-    const client = signingClient(loadWorkerKeypair());
-    const sig = await client.send.swap(
-      new PublicKey(rec.marketPda),
-      side === "yes" ? "usdcToYes" : "usdcToNo",
-      Math.round(amount * 1e6),
-      0,
-    );
+    const kp = loadWorkerKeypair();
+    const client = signingClient(kp);
+    const ix = await client.ix.swap({
+      signer: kp.publicKey,
+      market: new PublicKey(rec.marketPda),
+      direction: side === "yes" ? "usdcToYes" : "usdcToNo",
+      amountIn: Math.round(amount * 1e6),
+      minOutput: 0,
+    });
+    const sig = await sendAndConfirm(kp, [ix]);
     s.trades += 1;
     s.lastAt = now;
     state.set(rec.marketPda, s);

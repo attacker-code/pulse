@@ -1,7 +1,7 @@
 import { Keypair, LAMPORTS_PER_SOL, PublicKey } from "@solana/web3.js";
 import { getAssociatedTokenAddressSync } from "@solana/spl-token";
 import { env, loadWorkerKeypair } from "./env";
-import { connection, readMarket, signingClient } from "./solana";
+import { connection, readMarket, sendAndConfirm, signingClient } from "./solana";
 import { allRounds, getRound, putRound } from "./store";
 import { getSettlementCandle, getSpot } from "./settle";
 import { fairProbability, priceAllOpen } from "./pricer";
@@ -33,6 +33,11 @@ function getClient() {
   worker = loadWorkerKeypair();
   client = signingClient(worker);
   return client;
+}
+
+function getWorker(): Keypair {
+  if (!worker) getClient();
+  return worker!;
 }
 
 export function workerPubkey(): string | null {
@@ -116,44 +121,81 @@ export async function ensureRound(roundId: number): Promise<RoundRecord | null> 
   }
 
   engineState.creating.add(roundId);
+  const c = getClient();
+  const market = c.marketPda(roundId);
   try {
     const spot = await getSpot();
     const strike = strikeFromSpot(spot);
     const name = marketName(strike, end);
     const fair = fairProbability(spot, strike, end - now);
     const initialPriceBps = Math.min(9900, Math.max(100, Math.round(fair * 10000)));
-    const c = getClient();
+    const authority = getWorker().publicKey;
 
-    const res = await c.send.createMarket({
-      name,
-      durationSecs: end - now,
-      initialPriceBps,
-      depositUsdc: env.seedUsdc,
-    });
+    const ixs = [
+      await c.ix.initializeMarket({
+        authority,
+        marketId: roundId,
+        endTs: end,
+        name,
+        initialPriceBps,
+      }),
+      await c.ix.depositLiquidity({
+        signer: authority,
+        market,
+        amount: Math.round(env.seedUsdc * 1e6),
+      }),
+    ];
+    const sig = await sendAndConfirm(getWorker(), ixs);
 
     const rec: RoundRecord = {
       roundId,
-      marketId: Number(res.marketId),
-      marketPda: res.marketPda,
-      yesMint: c.yesMint(new PublicKey(res.marketPda)).toBase58(),
-      noMint: c.noMint(new PublicKey(res.marketPda)).toBase58(),
+      marketId: roundId,
+      marketPda: market.toBase58(),
+      yesMint: c.yesMint(market).toBase58(),
+      noMint: c.noMint(market).toBase58(),
       strikeUsd: strike,
       startTs: start,
       endTs: end,
       createdAt: now,
-      createSig: res.signature,
+      createSig: sig,
       seedUsdc: env.seedUsdc,
-      authority: c.walletPubkey().toBase58(),
+      authority: authority.toBase58(),
     };
     putRound(rec);
     console.log(
-      `[engine] opened round ${roundId} · SOL > $${strike} · fair ${(fair * 100).toFixed(0)}% · market ${res.marketPda} · tx ${res.signature}`,
+      `[engine] opened round ${roundId} · SOL > $${strike} · fair ${(fair * 100).toFixed(0)}% · market ${rec.marketPda} · tx ${sig}`,
     );
     return rec;
   } catch (e) {
     const msg = (e as Error).message || String(e);
     engineState.lastError = msg;
     console.error(`[engine] create round ${roundId} failed:`, msg.slice(0, 400));
+
+    // Recovery: the transaction may have landed even if confirmation timed out.
+    try {
+      const live = await readMarket(market.toBase58(), 0);
+      if (live) {
+        const rec: RoundRecord = {
+          roundId,
+          marketId: roundId,
+          marketPda: market.toBase58(),
+          yesMint: c.yesMint(market).toBase58(),
+          noMint: c.noMint(market).toBase58(),
+          strikeUsd: live.strikeUsd ?? 0,
+          startTs: roundStart(roundId),
+          endTs: live.endTs,
+          createdAt: now,
+          createSig: "recovered",
+          seedUsdc: env.seedUsdc,
+          authority: getWorker().publicKey.toBase58(),
+        };
+        putRound(rec);
+        console.log(`[engine] recovered round ${roundId} from chain`);
+        return rec;
+      }
+    } catch {
+      /* ignore */
+    }
     return null;
   } finally {
     engineState.creating.delete(roundId);
@@ -180,7 +222,12 @@ export async function resolveRound(rec: RoundRecord): Promise<void> {
 
     const side: Side = candle.price > rec.strikeUsd ? "yes" : "no";
     const c = getClient();
-    const sig = await c.send.resolveMarket(new PublicKey(rec.marketPda), side);
+    const ix = await c.ix.resolveMarket({
+      signer: getWorker().publicKey,
+      market: new PublicKey(rec.marketPda),
+      side,
+    });
+    const sig = await sendAndConfirm(getWorker(), [ix]);
 
     putRound({
       ...rec,
@@ -216,13 +263,16 @@ async function recycleLp(rec: RoundRecord) {
 
   const c = getClient();
   const market = new PublicKey(rec.marketPda);
+  const signer = getWorker().publicKey;
   try {
-    await c.send.claimLpResiduals(market);
+    const ix = await c.ix.claimLpResiduals({ signer, market });
+    await sendAndConfirm(getWorker(), [ix]);
   } catch (e) {
     // no residuals / already claimed — fine
   }
   try {
-    await c.send.claimWinnings(market);
+    const ix = await c.ix.claimWinnings({ signer, market });
+    await sendAndConfirm(getWorker(), [ix]);
     console.log(`[engine] recycled LP capital for round ${rec.roundId}`);
   } catch (e) {
     // nothing to claim
@@ -237,13 +287,19 @@ async function accrueOpen(rec: RoundRecord) {
   if (now - last < 240) return;
   engineState.accrueAt.set(rec.marketPda, now);
   try {
-    await getClient().send.accrue(new PublicKey(rec.marketPda));
+    const c = getClient();
+    const ix = await c.ix.accrue({ market: new PublicKey(rec.marketPda) });
+    await sendAndConfirm(getWorker(), [ix]);
   } catch {
     /* best effort */
   }
 }
 
+let ticking = false;
+
 export async function tick(): Promise<void> {
+  if (ticking) return;
+  ticking = true;
   const t0 = Date.now();
   const now = Math.floor(Date.now() / 1000);
   try {
@@ -283,10 +339,13 @@ export async function tick(): Promise<void> {
   } finally {
     engineState.lastTickAt = Date.now();
     engineState.lastTickMs = Date.now() - t0;
+    ticking = false;
   }
 }
 
+
 let timer: NodeJS.Timeout | null = null;
+let watchdog: NodeJS.Timeout | null = null;
 
 export function startEngine(intervalMs = 15_000) {
   if (timer) return;
@@ -294,9 +353,19 @@ export function startEngine(intervalMs = 15_000) {
   void tick();
   timer = setInterval(() => void tick(), intervalMs);
   timer.unref?.();
+  watchdog = setInterval(() => {
+    if (engineState.lastTickAt && Date.now() - engineState.lastTickAt > 90_000) {
+      console.warn("[engine] watchdog: no completed tick in 90s, retrying");
+      engineState.lastTickAt = Date.now();
+      void tick();
+    }
+  }, 30_000);
+  watchdog.unref?.();
 }
 
 export function stopEngine() {
   if (timer) clearInterval(timer);
+  if (watchdog) clearInterval(watchdog);
   timer = null;
+  watchdog = null;
 }
