@@ -125,6 +125,8 @@ export function TradePanel({
       onToast(`Filled ${side.toUpperCase()} · ${sig.slice(0, 8)}…`);
       onDone();
     } catch (e) {
+      const err = e as any;
+      console.error("[pulse] buy failed:", err?.message, "\nLOGS:\n", (err?.logs || []).join("\n"));
       onToast(friendlyError(e), "error");
     } finally {
       setBusy(null);
