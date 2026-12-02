@@ -110,8 +110,8 @@ export function TradePanel({
     if (amt <= 0) return onToast("Enter an amount", "error");
     if (round.lEff <= 0) return onToast("Round is initializing — try in a few seconds", "error");
     const secondsLeft = round.endTs - Math.floor(Date.now() / 1000);
-    if (secondsLeft < 45) return onToast("This round is closing — try the next one", "error");
-    if (q.impact > 0.25) return onToast("Size too large for this pool — reduce the amount", "error");
+    if (secondsLeft < 90) return onToast("This round is closing — try the next one", "error");
+    if (q.impact > 0.4) return onToast("Size too large for this pool — reduce the amount", "error");
     setBusy("buy");
     try {
       const program = await detectTokenProgram(connection, config.collateralMint);

@@ -10,7 +10,7 @@ primary_region = "iad"
 [env]
   PORT = "8787"
   PULSE_CLUSTER = "devnet"
-  SEED_USDC = "25"
+  SEED_USDC = "50"
   MIN_SOL_TO_CREATE = "0.25"
   WORKER_ENABLED = "true"
   INDEXER_ENABLED = "true"
