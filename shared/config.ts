@@ -24,6 +24,13 @@ export const MIN_MARKET_SECONDS = 300;
 export const APP_NAME = "Pulse";
 export const APP_TAGLINE = "The market closes every 15 minutes.";
 
+/**
+ * pm-AMM market ids are global per program, so a raw timestamp collides with
+ * other teams building on the same deployment. Pulse namespaces every id:
+ * `marketId = 7_919_000_000_000 + roundId` (fits in a JS safe integer and u64).
+ */
+export const MARKET_ID_NAMESPACE = 7_919_000_000_000;
+
 /** Default liquidity Pulse seeds into every round (human USDC units). */
 export const DEFAULT_SEED_USDC = 10;
 

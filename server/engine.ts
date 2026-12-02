@@ -6,6 +6,7 @@ import { allRounds, getRound, putRound } from "./store";
 import { getSettlementCandle, getSpot } from "./settle";
 import { fairProbability, priceAllOpen } from "./pricer";
 import {
+  MARKET_ID_NAMESPACE,
   MIN_MARKET_SECONDS,
   PM_AMM_PROGRAM_ID,
   ROUND_SECONDS,
@@ -124,8 +125,39 @@ export async function ensureRound(roundId: number): Promise<RoundRecord | null> 
 
   engineState.creating.add(roundId);
   const c = getClient();
-  const market = c.marketPda(roundId);
+  const marketId = MARKET_ID_NAMESPACE + roundId;
+  const market = c.marketPda(marketId);
   try {
+    // Namespaced ids can still collide with a foreign market in theory; never
+    // adopt an account we didn't create.
+    const existing = await readMarket(market.toBase58(), 0);
+    if (existing) {
+      const ours = existing.name.startsWith("SOL > $") && Math.abs(existing.endTs - end) <= 2;
+      if (!ours) {
+        console.warn(
+          `[engine] market id collision at ${market.toBase58()} (${existing.name}) — skipping round ${roundId}`,
+        );
+        engineState.skipped.set(roundId, "market id collision");
+        return null;
+      }
+      const rec: RoundRecord = {
+        roundId,
+        marketId,
+        marketPda: market.toBase58(),
+        yesMint: c.yesMint(market).toBase58(),
+        noMint: c.noMint(market).toBase58(),
+        strikeUsd: existing.strikeUsd ?? 0,
+        startTs: start,
+        endTs: existing.endTs,
+        createdAt: now,
+        createSig: "already-on-chain",
+        seedUsdc: env.seedUsdc,
+        authority: (await getClient().walletPubkey()).toBase58(),
+      };
+      putRound(rec);
+      return rec;
+    }
+
     const spot = await getSpot();
     const strike = strikeFromSpot(spot);
     const name = marketName(strike, end);
@@ -136,7 +168,7 @@ export async function ensureRound(roundId: number): Promise<RoundRecord | null> 
     const ixs = [
       await c.ix.initializeMarket({
         authority,
-        marketId: roundId,
+        marketId,
         endTs: end,
         name,
         initialPriceBps,
@@ -151,7 +183,7 @@ export async function ensureRound(roundId: number): Promise<RoundRecord | null> 
 
     const rec: RoundRecord = {
       roundId,
-      marketId: roundId,
+      marketId,
       marketPda: market.toBase58(),
       yesMint: c.yesMint(market).toBase58(),
       noMint: c.noMint(market).toBase58(),
@@ -179,7 +211,7 @@ export async function ensureRound(roundId: number): Promise<RoundRecord | null> 
       if (live) {
         const rec: RoundRecord = {
           roundId,
-          marketId: roundId,
+          marketId,
           marketPda: market.toBase58(),
           yesMint: c.yesMint(market).toBase58(),
           noMint: c.noMint(market).toBase58(),
