@@ -1,5 +1,7 @@
 FROM node:24-slim AS build
 WORKDIR /app
+ARG VITE_RPC_URL=https://api.devnet.solana.com
+ENV VITE_RPC_URL=$VITE_RPC_URL
 COPY package*.json ./
 RUN npm ci
 COPY . .
