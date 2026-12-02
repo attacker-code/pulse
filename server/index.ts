@@ -11,6 +11,7 @@ import { connection } from "./solana";
 
 const app = express();
 app.disable("x-powered-by");
+app.set("trust proxy", true);
 app.use(cors());
 app.use(express.json({ limit: "256kb" }));
 

@@ -232,6 +232,16 @@ api.get("/positions", async (req, res) => {
   res.json({ wallet, positions, now });
 });
 
+const faucetIps = new Map<string, number>();
+
+function clientIp(req: any): string {
+  const cf = req.headers?.["cf-connecting-ip"];
+  if (typeof cf === "string" && cf) return cf;
+  const xf = req.headers?.["x-forwarded-for"];
+  if (typeof xf === "string" && xf) return xf.split(",")[0].trim();
+  return req.ip || "unknown";
+}
+
 api.post("/faucet", async (req, res) => {
   if (!env.faucetEnabled) return res.status(403).json({ error: "faucet disabled" });
   const wallet = String(req.body?.wallet || "");
@@ -251,8 +261,13 @@ api.post("/faucet", async (req, res) => {
       retryInSeconds: FAUCET_COOLDOWN_SECONDS - (now - last),
     });
   }
-  if (s.faucetTotalUsdc + FAUCET_AMOUNT_USDC > 6000) {
+  if (s.faucetTotalUsdc + FAUCET_AMOUNT_USDC > 4000) {
     return res.status(503).json({ error: "faucet empty — ask in the hackathon chat" });
+  }
+  const ip = clientIp(req);
+  const lastIp = faucetIps.get(ip) || 0;
+  if (now - lastIp < 300) {
+    return res.status(429).json({ error: "faucet IP cooldown", retryInSeconds: 300 - (now - lastIp) });
   }
 
   try {
@@ -277,6 +292,7 @@ api.post("/faucet", async (req, res) => {
 
     s.faucet[wallet] = now;
     s.faucetTotalUsdc += FAUCET_AMOUNT_USDC;
+    faucetIps.set(ip, now);
     persist();
     res.json({ ok: true, signature: sig, amountUsdc: FAUCET_AMOUNT_USDC });
   } catch (e) {

@@ -28,7 +28,7 @@ export const APP_TAGLINE = "The market closes every 15 minutes.";
 export const DEFAULT_SEED_USDC = 10;
 
 /** Faucet: how much test USDC a new wallet gets, and the cooldown. */
-export const FAUCET_AMOUNT_USDC = 100;
+export const FAUCET_AMOUNT_USDC = 25;
 export const FAUCET_COOLDOWN_SECONDS = 60 * 60;
 
 /** Settlement source. */
