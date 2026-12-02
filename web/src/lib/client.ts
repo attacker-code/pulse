@@ -1,7 +1,7 @@
 import { AnchorProvider } from "@anchor-lang/core";
 import { PmAmmClient } from "@pm-amm/sdk";
 import { estimateSwapOutput } from "@pm-amm/sdk/math";
-import { Connection, PublicKey, Transaction, TransactionInstruction } from "@solana/web3.js";
+import { ComputeBudgetProgram, Connection, PublicKey, Transaction, TransactionInstruction } from "@solana/web3.js";
 import type { AnchorWallet } from "@solana/wallet-adapter-react";
 import {
   createAssociatedTokenAccountIdempotentInstruction,
@@ -23,7 +23,10 @@ export async function sendInstructions(
   ixs: TransactionInstruction[],
 ): Promise<string> {
   const owner = wallet.publicKey!;
-  const tx = new Transaction().add(...ixs);
+  const tx = new Transaction().add(
+    ComputeBudgetProgram.setComputeUnitLimit({ units: 1_400_000 }),
+    ...ixs,
+  );
   tx.feePayer = owner;
   const { blockhash, lastValidBlockHeight } = await connection.getLatestBlockhash("confirmed");
   tx.recentBlockhash = blockhash;
