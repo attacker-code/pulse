@@ -19,6 +19,8 @@ export const env = {
     ((process.env.PULSE_CLUSTER || "devnet") === "mainnet" ? MAINNET_USDC_MINT : DEVNET_USDC_MINT),
   seedUsdc: Number(process.env.SEED_USDC || DEFAULT_SEED_USDC),
   minSolToCreate: Number(process.env.MIN_SOL_TO_CREATE || 0.25),
+  /** Measured cost of one round: market + 2 mints + vault + 2 Metaplex metadata. */
+  roundCostSol: Number(process.env.ROUND_COST_SOL || 0.028),
   workerEnabled: bool(process.env.WORKER_ENABLED, true),
   indexerEnabled: bool(process.env.INDEXER_ENABLED, true),
   faucetEnabled: bool(process.env.FAUCET_ENABLED, true),

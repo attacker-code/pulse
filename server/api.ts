@@ -84,6 +84,11 @@ api.get("/health", async (_req, res) => {
     worker,
     workerBalance,
     solLow: workerBalance !== null && workerBalance < env.minSolToCreate,
+    /** Rough remaining demo time at the current 15-minute cadence. */
+    runwayHours:
+      workerBalance !== null
+        ? Math.max(0, ((workerBalance - env.minSolToCreate) / env.roundCostSol) * 0.25)
+        : null,
     engine: {
       lastTickAt: engineState.lastTickAt,
       lastTickMs: engineState.lastTickMs,
