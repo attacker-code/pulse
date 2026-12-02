@@ -109,6 +109,9 @@ export function TradePanel({
     if (!wallet.signTransaction) return onToast("This wallet cannot sign transactions", "error");
     if (amt <= 0) return onToast("Enter an amount", "error");
     if (round.lEff <= 0) return onToast("Round is initializing — try in a few seconds", "error");
+    const secondsLeft = round.endTs - Math.floor(Date.now() / 1000);
+    if (secondsLeft < 45) return onToast("This round is closing — try the next one", "error");
+    if (q.impact > 0.25) return onToast("Size too large for this pool — reduce the amount", "error");
     setBusy("buy");
     try {
       const program = await detectTokenProgram(connection, config.collateralMint);
@@ -119,11 +122,9 @@ export function TradePanel({
         return;
       }
       const client = makePmClient(connection, wallet as any, config.programId, config.collateralMint);
-      // The pm-AMM's liquidity decays as sqrt(T-t), so the fill a few seconds
-      // after the quote is systematically lower. Give it a 10% band.
-      const minOut =
-        simOut != null ? Math.floor(simOut * 1e6 * 0.9) : Math.floor(q.out * 0.85 * 1e6);
-      const sig = await buyOutcome(connection, wallet as any, client, round, side, amt, minOut);
+      // Market order: the pm-AMM's liquidity decays with sqrt(T-t), so a fixed
+      // minOut is systematically too tight. The UI caps impact at 25% instead.
+      const sig = await buyOutcome(connection, wallet as any, client, round, side, amt, 0);
       onToast(`Filled ${side.toUpperCase()} · ${sig.slice(0, 8)}…`);
       onDone();
     } catch (e) {
@@ -284,7 +285,7 @@ export function TradePanel({
       </div>
 
       <div className="text-center text-[10px] text-dim">
-        market order · up to 10% slippage · settles on-chain
+        market order · fills at the AMM price · 2% fee
       </div>
 
       <button
