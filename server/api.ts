@@ -12,9 +12,9 @@ import {
   TOKEN_2022_PROGRAM_ID,
   TOKEN_PROGRAM_ID,
 } from "@solana/spl-token";
-import { connection, readMarket } from "./solana";
-import { getRound, loadStore, persist, recentRounds } from "./store";
-import { engineState, tick, workerPubkey } from "./engine";
+import { connection, programId, readMarket } from "./solana";
+import { getRound, loadStore, persist, putRound, recentRounds } from "./store";
+import { deriveMarketPda, deriveNoMint, deriveYesMint } from "./pmamm";import { engineState, tick, workerPubkey } from "./engine";
 import { getSpot } from "./settle";
 import { env, loadWorkerKeypair } from "./env";
 import { indexerState } from "./indexer";
@@ -22,6 +22,7 @@ import {
   APP_NAME,
   FAUCET_AMOUNT_USDC,
   FAUCET_COOLDOWN_SECONDS,
+  MARKET_ID_NAMESPACE,
   ROUND_SECONDS,
   USDC_DECIMALS,
 } from "../shared/config";
@@ -345,6 +346,48 @@ api.post("/faucet", async (req, res) => {
     console.error("[faucet] failed:", e);
     res.status(500).json({ error: (e as Error).message });
   }
+});
+
+/** Ops: rebuild missing rounds from chain state (after a store loss/seed race). */
+api.post("/admin/reconcile", async (req, res) => {
+  const secret = process.env.ADMIN_SECRET;
+  if (!secret || req.headers.authorization !== `Bearer ${secret}`) {
+    return res.status(401).json({ error: "unauthorized" });
+  }
+  const now = Math.floor(Date.now() / 1000);
+  const cur = roundIdAt(now);
+  const from = Number(req.query.from || cur - 64);
+  const to = Number(req.query.to || cur + 1);
+  let added = 0;
+  let scanned = 0;
+  const found: number[] = [];
+
+  for (let roundId = Math.max(0, from); roundId <= to; roundId++) {
+    if (getRound(roundId)) continue;
+    scanned++;
+    const marketId = MARKET_ID_NAMESPACE + roundId;
+    const pda = deriveMarketPda(programId, marketId);
+    const live = await readMarket(pda.toBase58(), 0);
+    if (!live || !live.name.startsWith("SOL > $")) continue;
+    putRound({
+      roundId,
+      marketId,
+      marketPda: pda.toBase58(),
+      yesMint: deriveYesMint(programId, pda).toBase58(),
+      noMint: deriveNoMint(programId, pda).toBase58(),
+      strikeUsd: live.strikeUsd ?? 0,
+      startTs: roundStart(roundId),
+      endTs: live.endTs,
+      createdAt: live.startTs || roundStart(roundId),
+      createSig: "reconciled",
+      seedUsdc: env.seedUsdc,
+      authority: workerPubkey() || "",
+    });
+    added++;
+    found.push(roundId);
+  }
+  persist();
+  res.json({ ok: true, scanned, added, found });
 });
 
 /** Ops: drop a round from the local ledger (e.g. a foreign market collision). */

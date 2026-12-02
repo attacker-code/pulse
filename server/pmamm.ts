@@ -12,6 +12,8 @@ const math = require("@pm-amm/sdk/math") as typeof import("@pm-amm/sdk/math");
 
 export const PmAmmClient = sdk.PmAmmClient;
 export const deriveMarketPda = sdk.deriveMarketPda;
+export const deriveYesMint = sdk.deriveYesMint;
+export const deriveNoMint = sdk.deriveNoMint;
 export type PmAmmClientT = InstanceType<typeof sdk.PmAmmClient>;
 export type { MarketAccount } from "@pm-amm/sdk";
 
