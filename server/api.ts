@@ -3,6 +3,7 @@ import {
   Keypair,
   LAMPORTS_PER_SOL,
   PublicKey,
+  SystemProgram,
   Transaction,
 } from "@solana/web3.js";
 import {
@@ -327,9 +328,26 @@ api.post("/faucet", async (req, res) => {
     const to = await getOrCreateAssociatedTokenAccount(connection, payer, mint, owner, false, "confirmed", undefined, tokenProgram);
 
     const amount = BigInt(Math.round(FAUCET_AMOUNT_USDC * 10 ** USDC_DECIMALS));
-    const tx = new Transaction().add(
-      createTransferInstruction(from.address, to.address, payer.publicKey, amount, [], tokenProgram),
-    );
+    const tx = new Transaction();
+    let sentSol = 0;
+    try {
+      const bal = await connection.getBalance(owner);
+      const already = s.faucetSol?.[wallet];
+      const workerBal = await connection.getBalance(payer.publicKey);
+      if (bal < 0.02 * LAMPORTS_PER_SOL && !already && workerBal > 0.5 * LAMPORTS_PER_SOL) {
+        tx.add(
+          SystemProgram.transfer({
+            fromPubkey: payer.publicKey,
+            toPubkey: owner,
+            lamports: Math.round(0.05 * LAMPORTS_PER_SOL),
+          }),
+        );
+        sentSol = 0.05;
+      }
+    } catch {
+      /* SOL drip is best-effort */
+    }
+    tx.add(createTransferInstruction(from.address, to.address, payer.publicKey, amount, [], tokenProgram));
     tx.feePayer = payer.publicKey;
     const { blockhash } = await connection.getLatestBlockhash("confirmed");
     tx.recentBlockhash = blockhash;
@@ -339,9 +357,13 @@ api.post("/faucet", async (req, res) => {
 
     s.faucet[wallet] = now;
     s.faucetTotalUsdc += FAUCET_AMOUNT_USDC;
+    if (sentSol > 0) {
+      s.faucetSol ||= {};
+      s.faucetSol[wallet] = now;
+    }
     faucetIps.set(ip, now);
     persist();
-    res.json({ ok: true, signature: sig, amountUsdc: FAUCET_AMOUNT_USDC });
+    res.json({ ok: true, signature: sig, amountUsdc: FAUCET_AMOUNT_USDC, sol: sentSol });
   } catch (e) {
     console.error("[faucet] failed:", e);
     res.status(500).json({ error: (e as Error).message });

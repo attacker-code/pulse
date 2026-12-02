@@ -8,6 +8,7 @@ export interface Store {
   rounds: Record<string, RoundRecord>;
   traders: Record<string, TraderStats>;
   faucet: Record<string, number>;
+  faucetSol?: Record<string, number>;
   faucetTotalUsdc: number;
   seenSignatures: string[];
 }
@@ -17,6 +18,7 @@ const EMPTY: Store = {
   rounds: {},
   traders: {},
   faucet: {},
+  faucetSol: {},
   faucetTotalUsdc: 0,
   seenSignatures: [],
 };
