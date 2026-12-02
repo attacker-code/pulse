@@ -26,9 +26,13 @@ const usdcBal = async (c, owner) => {
   const user = kp();
   console.log("user", user.publicKey.toBase58());
 
-  if ((await c.getBalance(user.publicKey)) < 0.5 * LAMPORTS_PER_SOL) {
-    const sig = await c.requestAirdrop(user.publicKey, 2 * LAMPORTS_PER_SOL);
-    await c.confirmTransaction(sig, "confirmed");
+  if ((await c.getBalance(user.publicKey)) < 0.05 * LAMPORTS_PER_SOL) {
+    try {
+      const sig = await c.requestAirdrop(user.publicKey, 1 * LAMPORTS_PER_SOL);
+      await c.confirmTransaction(sig, "confirmed");
+    } catch (e) {
+      console.log("airdrop unavailable, fund the wallet manually");
+    }
   }
   if ((await usdcBal(c, user.publicKey)) < 20) {
     const r = await fetch(`${API}/api/faucet`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ wallet: user.publicKey.toBase58() }) });

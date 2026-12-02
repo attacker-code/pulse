@@ -4,6 +4,7 @@ import { env, loadWorkerKeypair } from "./env";
 import { connection, readMarket, signingClient } from "./solana";
 import { allRounds, getRound, putRound } from "./store";
 import { getSettlementCandle, getSpot } from "./settle";
+import { fairProbability, priceAllOpen } from "./pricer";
 import {
   MIN_MARKET_SECONDS,
   PM_AMM_PROGRAM_ID,
@@ -119,12 +120,14 @@ export async function ensureRound(roundId: number): Promise<RoundRecord | null> 
     const spot = await getSpot();
     const strike = strikeFromSpot(spot);
     const name = marketName(strike, end);
+    const fair = fairProbability(spot, strike, end - now);
+    const initialPriceBps = Math.min(9900, Math.max(100, Math.round(fair * 10000)));
     const c = getClient();
 
     const res = await c.send.createMarket({
       name,
       durationSecs: end - now,
-      initialPriceBps: 5000,
+      initialPriceBps,
       depositUsdc: env.seedUsdc,
     });
 
@@ -144,7 +147,7 @@ export async function ensureRound(roundId: number): Promise<RoundRecord | null> 
     };
     putRound(rec);
     console.log(
-      `[engine] opened round ${roundId} · SOL > $${strike} · market ${res.marketPda} · tx ${res.signature}`,
+      `[engine] opened round ${roundId} · SOL > $${strike} · fair ${(fair * 100).toFixed(0)}% · market ${res.marketPda} · tx ${res.signature}`,
     );
     return rec;
   } catch (e) {
@@ -258,8 +261,7 @@ export async function tick(): Promise<void> {
     if (roundEnd(cur) - now < 60) await ensureRound(cur + 1);
 
     // 3) keep markets warm, sample prices, recycle LP capital
-    for (const r of allRounds().slice(0, 8)) {
-      await accrueOpen(r);
+    for (const r of allRounds().slice(0, 8)) {      await accrueOpen(r);
       if (!r.resolution && !r.failed) {
         const live = await readMarket(r.marketPda, 2000);
         if (live) {
@@ -272,6 +274,9 @@ export async function tick(): Promise<void> {
       }
       await recycleLp(r);
     }
+
+    // 4) anchor the book to spot (reference market maker)
+    await priceAllOpen();
   } catch (e) {
     engineState.lastError = (e as Error).message;
     console.error("[engine] tick failed:", e);
