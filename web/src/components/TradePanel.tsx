@@ -119,8 +119,10 @@ export function TradePanel({
         return;
       }
       const client = makePmClient(connection, wallet as any, config.programId, config.collateralMint);
+      // The pm-AMM's liquidity decays as sqrt(T-t), so the fill a few seconds
+      // after the quote is systematically lower. Give it a 10% band.
       const minOut =
-        simOut != null ? Math.floor(simOut * 1e6 * 0.99) : Math.floor(q.out * 0.88 * 1e6);
+        simOut != null ? Math.floor(simOut * 1e6 * 0.9) : Math.floor(q.out * 0.85 * 1e6);
       const sig = await buyOutcome(connection, wallet as any, client, round, side, amt, minOut);
       onToast(`Filled ${side.toUpperCase()} · ${sig.slice(0, 8)}…`);
       onDone();
@@ -279,6 +281,10 @@ export function TradePanel({
                 : `${Math.round(price * 100)}¢ · connect for quote`}
           {!simBusy && q.impact > 0.002 ? ` · ${(q.impact * 100).toFixed(1)}% impact` : ""}
         </span>
+      </div>
+
+      <div className="text-center text-[10px] text-dim">
+        market order · up to 10% slippage · settles on-chain
       </div>
 
       <button
