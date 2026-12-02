@@ -336,6 +336,7 @@ export async function tick(): Promise<void> {
   ticking = true;
   const t0 = Date.now();
   const now = Math.floor(Date.now() / 1000);
+  let ok = true;
   try {
     const cur = roundIdAt(now);
 
@@ -368,9 +369,11 @@ export async function tick(): Promise<void> {
     // 4) anchor the book to spot (reference market maker)
     await priceAllOpen();
   } catch (e) {
+    ok = false;
     engineState.lastError = (e as Error).message;
     console.error("[engine] tick failed:", e);
   } finally {
+    if (ok) engineState.lastError = null;
     engineState.lastTickAt = Date.now();
     engineState.lastTickMs = Date.now() - t0;
     ticking = false;

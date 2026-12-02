@@ -75,9 +75,7 @@ export function WalletBar({
         </div>
       )}
       {config && (
-        <Pill tone={config.cluster === "mainnet" ? "no" : "lime"} className="hidden sm:inline-flex">
-          {config.cluster}
-        </Pill>
+        <Pill tone={config.cluster === "mainnet" ? "no" : "lime"}>{config.cluster}</Pill>
       )}
       <WalletMultiButton />
     </div>

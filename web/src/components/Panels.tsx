@@ -4,6 +4,7 @@ import { shortAddr, usd, usdCompact, timeAgo } from "@shared/format";
 import { utcLabel } from "@shared/rounds";
 import { Panel } from "./Panel";
 import { Pill, Stat } from "./ui";
+import { Diagnostics } from "./Diagnostics";
 
 export function StatsBar({ stats, nextRoundAt, now }: { stats: Stats | null; nextRoundAt: number | null; now: number }) {
   const nextIn = nextRoundAt ? Math.max(0, nextRoundAt - now) : null;
@@ -180,6 +181,7 @@ export function Footer({ stats }: { stats: Stats | null }) {
           <span>devnet only · test funds have no value</span>
         </div>
       </div>
+      <Diagnostics />
     </footer>
   );
 }
