@@ -1,8 +1,11 @@
 app = "pulse-markets"
-primary_region = "iad"
+primary_region = "mia"
 
 [build]
   dockerfile = "Dockerfile"
+
+  [build.args]
+    VITE_RPC_URL = "/api/rpc"
 
 [env]
   PORT = "8787"
@@ -13,6 +16,11 @@ primary_region = "iad"
   FAUCET_ENABLED = "true"
   AUTO_TOP_UP = "true"
   PRICER_ENABLED = "true"
+  DATA_FILE = "/app/data/pulse.json"
+
+[[mounts]]
+  source = "pulse_data"
+  destination = "/app/data"
 
 [http_service]
   internal_port = 8787
