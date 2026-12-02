@@ -198,10 +198,15 @@ export function friendlyError(e: unknown): string {
   const raw = (e as Error)?.message || String(e);
   const m = raw.toLowerCase();
   if (m.includes("user rejected")) return "Transaction rejected in your wallet.";
-  if (m.includes("insufficient funds") || m.includes("0x1")) return "Not enough mUSDC for this trade. Use the faucet.";
+  const code = raw.match(/Error Code: (\w+)\. Error Number: (\d+)/);
+  const logs = ((e as any)?.logs as string[] | undefined) || [];
+  const logLine = logs.find((l) => /Error Code|Error Message|failed|Error:/i.test(l));
+  if (code) return `${code[1]} (${code[2]})${logLine ? ` — ${logLine.slice(0, 120)}` : ""}`;
+  if (m.includes("insufficient funds")) return "Not enough mUSDC for this trade. Use the faucet.";
   if (m.includes("slippage") || m.includes("0x177")) return "Price moved too fast — try a smaller size.";
   if (m.includes("resolved")) return "This round has already settled.";
   if (m.includes("blockhash")) return "Network timeout — please retry.";
-  if (raw.length > 180) return `${raw.slice(0, 180)}…`;
+  if (logLine) return logLine.slice(0, 220);
+  if (raw.length > 200) return `${raw.slice(0, 200)}…`;
   return raw;
 }
