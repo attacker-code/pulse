@@ -1,0 +1,14 @@
+node_modules
+dist
+.git
+.gitignore
+data
+.env
+.env.*
+devnet-wallet.json
+*.log
+tests
+scripts
+DEMO.md
+GO_LIVE.md
+SUBMISSION.md
