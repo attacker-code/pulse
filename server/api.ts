@@ -83,6 +83,7 @@ api.get("/health", async (_req, res) => {
     collateralMint: env.collateralMint,
     worker,
     workerBalance,
+    solLow: workerBalance !== null && workerBalance < env.minSolToCreate,
     engine: {
       lastTickAt: engineState.lastTickAt,
       lastTickMs: engineState.lastTickMs,

@@ -48,11 +48,13 @@ export function workerPubkey(): string | null {
   }
 }
 
-async function ensureSol(min = 0.03): Promise<boolean> {
+async function ensureSol(min = env.minSolToCreate): Promise<boolean> {
   const pk = getClient().walletPubkey();
   const bal = await connection.getBalance(pk);
   if (bal < min * LAMPORTS_PER_SOL) {
-    console.warn(`[engine] worker ${pk.toBase58()} has ${(bal / LAMPORTS_PER_SOL).toFixed(4)} SOL — skipping creation`);
+    console.warn(
+      `[engine] worker ${pk.toBase58()} has ${(bal / LAMPORTS_PER_SOL).toFixed(4)} SOL (< ${min}) — pausing new rounds`,
+    );
     return false;
   }
   return true;

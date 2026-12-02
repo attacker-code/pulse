@@ -11,11 +11,12 @@ primary_region = "iad"
   PORT = "8787"
   PULSE_CLUSTER = "devnet"
   SEED_USDC = "25"
+  MIN_SOL_TO_CREATE = "0.25"
   WORKER_ENABLED = "true"
   INDEXER_ENABLED = "true"
   FAUCET_ENABLED = "true"
   AUTO_TOP_UP = "true"
-  PRICER_ENABLED = "true"
+  PRICER_ENABLED = "false"
   DATA_FILE = "/app/data/pulse.json"
 
 [[mounts]]

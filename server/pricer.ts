@@ -1,4 +1,5 @@
 import { PublicKey } from "@solana/web3.js";
+import { createAssociatedTokenAccountIdempotentInstruction, getAssociatedTokenAddressSync } from "@solana/spl-token";
 import { env } from "./env";
 import { readMarket, sendAndConfirm, signingClient } from "./solana";
 import { allRounds } from "./store";
@@ -81,6 +82,8 @@ export async function priceRound(rec: RoundRecord): Promise<void> {
   try {
     const kp = loadWorkerKeypair();
     const client = signingClient(kp);
+    const yes = client.yesMint(new PublicKey(rec.marketPda));
+    const no = client.noMint(new PublicKey(rec.marketPda));
     const ix = await client.ix.swap({
       signer: kp.publicKey,
       market: new PublicKey(rec.marketPda),
@@ -88,7 +91,16 @@ export async function priceRound(rec: RoundRecord): Promise<void> {
       amountIn: Math.round(amount * 1e6),
       minOutput: 0,
     });
-    const sig = await sendAndConfirm(kp, [ix]);
+    // the program expects both outcome accounts to exist
+    const atas = [yes, no].map((mint) =>
+      createAssociatedTokenAccountIdempotentInstruction(
+        kp.publicKey,
+        getAssociatedTokenAddressSync(mint, kp.publicKey),
+        kp.publicKey,
+        mint,
+      ),
+    );
+    const sig = await sendAndConfirm(kp, [...atas, ix]);
     s.trades += 1;
     s.lastAt = now;
     state.set(rec.marketPda, s);
