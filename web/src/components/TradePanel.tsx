@@ -11,6 +11,9 @@ import {
   readUsdcBalance,
   detectTokenProgram,
   simulateSwapOut,
+  buyOutcome,
+  sellOutcome,
+  claimWinnings,
 } from "../lib/client";
 import { ProbBar } from "./ui";
 
@@ -57,7 +60,6 @@ export function TradePanel({
       try {
         const client = makePmClient(connection, wallet as any, config.programId, config.collateralMint);
         const outMint = new PublicKey(side === "yes" ? round.yesMint : round.noMint);
-        const program = await detectTokenProgram(connection, outMint.toBase58());
         const v = await simulateSwapOut(
           connection,
           client,
@@ -65,8 +67,9 @@ export function TradePanel({
           side === "yes" ? "usdcToYes" : "usdcToNo",
           Math.round(amt * 1e6),
           wallet.publicKey!,
+          round.yesMint,
+          round.noMint,
           outMint,
-          program,
         );
         if (alive) setSimOut(v);
       } finally {
@@ -95,12 +98,7 @@ export function TradePanel({
       const client = makePmClient(connection, wallet as any, config.programId, config.collateralMint);
       const minOut =
         simOut != null ? Math.floor(simOut * 1e6 * 0.99) : Math.floor(q.out * 0.88 * 1e6);
-      const sig = await client.send.swap(
-        new PublicKey(round.marketPda),
-        side === "yes" ? "usdcToYes" : "usdcToNo",
-        Math.round(amt * 1e6),
-        minOut,
-      );
+      const sig = await buyOutcome(connection, wallet as any, client, round, side, amt, minOut);
       onToast(`Filled ${side.toUpperCase()} · ${sig.slice(0, 8)}…`);
       onDone();
     } catch (e) {
@@ -115,7 +113,7 @@ export function TradePanel({
     setBusy("claim");
     try {
       const client = makePmClient(connection, wallet as any, config.programId, config.collateralMint);
-      const sig = await client.send.claimWinnings(new PublicKey(round.marketPda));
+      const sig = await claimWinnings(connection, wallet as any, client, round.marketPda);
       onToast(`Claimed · ${sig.slice(0, 8)}…`);
       onDone();
     } catch (e) {
@@ -134,12 +132,7 @@ export function TradePanel({
       const client = makePmClient(connection, wallet as any, config.programId, config.collateralMint);
       const raw = Math.floor(held * 1e6);
       const floor = Math.floor(held * (s === "yes" ? round.priceYes : 1 - round.priceYes) * 1e6 * 0.95);
-      const sig = await client.send.swap(
-        new PublicKey(round.marketPda),
-        s === "yes" ? "yesToUsdc" : "noToUsdc",
-        raw,
-        floor,
-      );
+      const sig = await sellOutcome(connection, wallet as any, client, round, s, held, floor);
       onToast(`Sold ${s.toUpperCase()} · ${sig.slice(0, 8)}…`);
       onDone();
     } catch (e) {

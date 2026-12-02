@@ -8,7 +8,10 @@ import "@solana/wallet-adapter-react-ui/styles.css";
 import "./styles.css";
 import App from "./App";
 
-const RPC = (import.meta as any).env?.VITE_RPC_URL || "https://api.devnet.solana.com";
+const RAW_RPC = (import.meta as any).env?.VITE_RPC_URL || "https://api.devnet.solana.com";
+// A relative endpoint means "go through our server's JSON-RPC proxy", which
+// keeps the Helius API key out of the browser bundle.
+const RPC = RAW_RPC.startsWith("/") ? `${window.location.origin}${RAW_RPC}` : RAW_RPC;
 
 const wallets = [new PhantomWalletAdapter(), new SolflareWalletAdapter()];
 

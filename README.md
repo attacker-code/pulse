@@ -86,7 +86,7 @@ docker build -t pulse .
 docker run -p 8787:8787 --env-file .env pulse
 ```
 
-Deploy to Railway/Fly/Render with the included `Dockerfile`. Set `RPC_URL` to a private devnet endpoint and `VITE_RPC_URL` to the public one before building.
+Deploy to Railway/Fly/Render with the included `Dockerfile`. Set `RPC_URL` to a private devnet endpoint (Helius/OrbitFlare) and `VITE_RPC_URL=/api/rpc` before building: the browser then talks to the server's JSON-RPC proxy, so the provider key never ships in the bundle. Confirmation uses blockheight polling, so no WebSocket is needed.
 
 ---
 

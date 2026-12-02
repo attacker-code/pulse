@@ -233,6 +233,36 @@ api.get("/positions", async (req, res) => {
 });
 
 const faucetIps = new Map<string, number>();
+const rpcIps = new Map<string, { n: number; at: number }>();
+
+/**
+ * JSON-RPC proxy. The Helius key stays on the server; the browser talks to
+ * /api/rpc and the server forwards the call. Keeps the key out of the bundle.
+ */
+api.post("/rpc", async (req, res) => {
+  const ip = clientIp(req);
+  const now = Date.now();
+  const bucket = rpcIps.get(ip) || { n: 0, at: now };
+  if (now - bucket.at > 10_000) {
+    bucket.n = 0;
+    bucket.at = now;
+  }
+  bucket.n += 1;
+  rpcIps.set(ip, bucket);
+  if (bucket.n > 80) return res.status(429).json({ jsonrpc: "2.0", error: { code: 429, message: "rate limited" }, id: null });
+
+  try {
+    const upstream = await fetch(env.rpcUrl, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(req.body),
+    });
+    const text = await upstream.text();
+    res.status(upstream.status).type("application/json").send(text);
+  } catch (e) {
+    res.status(502).json({ jsonrpc: "2.0", error: { code: -32000, message: (e as Error).message }, id: null });
+  }
+});
 
 function clientIp(req: any): string {
   const cf = req.headers?.["cf-connecting-ip"];

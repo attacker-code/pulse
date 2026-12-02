@@ -1,7 +1,7 @@
 import { AnchorProvider } from "@anchor-lang/core";
 import { PmAmmClient } from "@pm-amm/sdk";
 import { estimateSwapOutput } from "@pm-amm/sdk/math";
-import { Connection, PublicKey, Transaction } from "@solana/web3.js";
+import { Connection, PublicKey, Transaction, TransactionInstruction } from "@solana/web3.js";
 import type { AnchorWallet } from "@solana/wallet-adapter-react";
 import {
   createAssociatedTokenAccountIdempotentInstruction,
@@ -10,6 +10,102 @@ import {
   TOKEN_2022_PROGRAM_ID,
 } from "@solana/spl-token";
 import type { Side, SwapDirection } from "@shared/types";
+
+/**
+ * Send instructions with blockheight-based confirmation (HTTP polling).
+ * The pm-AMM SDK's `send.*` helpers use the legacy signature subscription,
+ * which needs a WebSocket; this path works through our HTTP RPC proxy and
+ * gives us control over the ATA setup.
+ */
+export async function sendInstructions(
+  connection: Connection,
+  wallet: AnchorWallet,
+  ixs: TransactionInstruction[],
+): Promise<string> {
+  const owner = wallet.publicKey!;
+  const tx = new Transaction().add(...ixs);
+  tx.feePayer = owner;
+  const { blockhash, lastValidBlockHeight } = await connection.getLatestBlockhash("confirmed");
+  tx.recentBlockhash = blockhash;
+  const signed = await wallet.signTransaction(tx);
+  const sig = await connection.sendRawTransaction(signed.serialize(), {
+    skipPreflight: false,
+    maxRetries: 3,
+  });
+  const conf = await connection.confirmTransaction({ signature: sig, blockhash, lastValidBlockHeight }, "confirmed");
+  if (conf.value.err) throw new Error(`Transaction failed: ${JSON.stringify(conf.value.err)}`);
+  return sig;
+}
+
+export async function ataInstructions(
+  connection: Connection,
+  owner: PublicKey,
+  mints: string[],
+): Promise<TransactionInstruction[]> {
+  const ixs: TransactionInstruction[] = [];
+  for (const mint of mints) {
+    const mintKey = new PublicKey(mint);
+    const program = await detectTokenProgram(connection, mint);
+    const ata = getAssociatedTokenAddressSync(mintKey, owner, false, program);
+    ixs.push(createAssociatedTokenAccountIdempotentInstruction(owner, ata, owner, mintKey, program));
+  }
+  return ixs;
+}
+
+export async function buyOutcome(
+  connection: Connection,
+  wallet: AnchorWallet,
+  client: PmAmmClient,
+  round: { marketPda: string; yesMint: string; noMint: string },
+  side: Side,
+  amountUsdc: number,
+  minOutRaw: number,
+): Promise<string> {
+  const owner = wallet.publicKey!;
+  const market = new PublicKey(round.marketPda);
+  const ix = await client.ix.swap({
+    signer: owner,
+    market,
+    direction: side === "yes" ? "usdcToYes" : "usdcToNo",
+    amountIn: Math.round(amountUsdc * 1e6),
+    minOutput: minOutRaw,
+  });
+  // pm-AMM's swap expects BOTH outcome accounts to exist, even the one you
+  // are not buying. Create them idempotently in the same transaction.
+  const atas = await ataInstructions(connection, owner, [round.yesMint, round.noMint]);
+  return sendInstructions(connection, wallet, [...atas, ix]);
+}
+
+export async function sellOutcome(
+  connection: Connection,
+  wallet: AnchorWallet,
+  client: PmAmmClient,
+  round: { marketPda: string; yesMint: string; noMint: string },
+  side: Side,
+  tokensHeld: number,
+  minOutRaw: number,
+): Promise<string> {
+  const owner = wallet.publicKey!;
+  const ix = await client.ix.swap({
+    signer: owner,
+    market: new PublicKey(round.marketPda),
+    direction: side === "yes" ? "yesToUsdc" : "noToUsdc",
+    amountIn: Math.floor(tokensHeld * 1e6),
+    minOutput: minOutRaw,
+  });
+  const atas = await ataInstructions(connection, owner, [round.yesMint, round.noMint]);
+  return sendInstructions(connection, wallet, [...atas, ix]);
+}
+
+export async function claimWinnings(
+  connection: Connection,
+  wallet: AnchorWallet,
+  client: PmAmmClient,
+  marketPda: string,
+): Promise<string> {
+  const ix = await client.ix.claimWinnings({ signer: wallet.publicKey!, market: new PublicKey(marketPda) });
+  return sendInstructions(connection, wallet, [ix]);
+}
 
 export function makePmClient(
   connection: Connection,
@@ -72,16 +168,14 @@ export async function simulateSwapOut(
   direction: SwapDirection,
   amountInRaw: number,
   owner: PublicKey,
+  yesMint: string,
+  noMint: string,
   outMint: PublicKey,
-  tokenProgram: PublicKey = TOKEN_PROGRAM_ID,
 ): Promise<number | null> {
   try {
     const ix = await client.ix.swap({ signer: owner, market, direction, amountIn: amountInRaw, minOutput: 0 });
-    const outAta = getAssociatedTokenAddressSync(outMint, owner, false, tokenProgram);
-    const tx = new Transaction().add(
-      createAssociatedTokenAccountIdempotentInstruction(owner, outAta, owner, outMint, tokenProgram),
-      ix,
-    );
+    const atas = await ataInstructions(connection, owner, [yesMint, noMint]);
+    const tx = new Transaction().add(...atas, ix);
     tx.feePayer = owner;
     tx.recentBlockhash = (await connection.getLatestBlockhash("confirmed")).blockhash;
     const sim = await connection.simulateTransaction(tx);
