@@ -55,6 +55,16 @@ function viewFromRecord(rec: ReturnType<typeof getRound>, live: Awaited<ReturnTy
   };
 }
 
+/** Public-safe RPC label: never expose provider keys in a response. */
+function safeRpcLabel(url: string): string {
+  try {
+    const u = new URL(url);
+    return `${u.protocol}//${u.host}${u.pathname}`;
+  } catch {
+    return "configured";
+  }
+}
+
 api.get("/health", async (_req, res) => {
   let workerBalance: number | null = null;
   let worker: string | null = null;
@@ -68,7 +78,7 @@ api.get("/health", async (_req, res) => {
     ok: true,
     app: APP_NAME,
     cluster: env.cluster,
-    rpc: env.rpcUrl,
+    rpc: safeRpcLabel(env.rpcUrl),
     programId: env.programId,
     collateralMint: env.collateralMint,
     worker,
@@ -89,7 +99,7 @@ api.get("/config", (_req, res) => {
   res.json({
     app: APP_NAME,
     cluster: env.cluster,
-    rpcUrl: env.rpcUrl,
+    rpcUrl: "/api/rpc",
     programId: env.programId,
     collateralMint: env.collateralMint,
     usdcDecimals: USDC_DECIMALS,
