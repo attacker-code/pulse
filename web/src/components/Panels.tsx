@@ -165,7 +165,7 @@ export function HowItWorks() {
   );
 }
 
-export function Footer({ stats }: { stats: Stats | null }) {
+export function Footer({ stats, cluster }: { stats: Stats | null; cluster?: string }) {
   return (
     <footer className="mt-10 border-t border-line py-6 text-[11px] text-dim">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -181,7 +181,7 @@ export function Footer({ stats }: { stats: Stats | null }) {
           <span>devnet only · test funds have no value</span>
         </div>
       </div>
-      <Diagnostics />
+      <Diagnostics cluster={cluster} />
     </footer>
   );
 }

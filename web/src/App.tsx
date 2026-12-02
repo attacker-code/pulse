@@ -279,7 +279,7 @@ export default function App({ rpcUrl }: { rpcUrl: string }) {
           <HowItWorks />
         </section>
 
-        <Footer stats={stats} />
+        <Footer stats={stats} cluster={config?.cluster} />
       </main>
 
       {selectedRound && config && (
