@@ -347,9 +347,22 @@ api.post("/faucet", async (req, res) => {
   }
 });
 
+/** Ops: drop a round from the local ledger (e.g. a foreign market collision). */
+api.post("/admin/rounds/:id/delete", (req, res) => {
+  const secret = process.env.ADMIN_SECRET;
+  if (!secret || req.headers.authorization !== `Bearer ${secret}`) {
+    return res.status(401).json({ error: "unauthorized" });
+  }
+  const s = loadStore();
+  const id = String(req.params.id);
+  const existed = Boolean(s.rounds[id]);
+  delete s.rounds[id];
+  persist();
+  res.json({ ok: true, deleted: existed, id });
+});
+
 /** Manual tick for demos / cron fallbacks. Guarded by a bearer token. */
-api.post("/tick", async (req, res) => {
-  const secret = process.env.CRON_SECRET;
+api.post("/tick", async (req, res) => {  const secret = process.env.CRON_SECRET;
   if (secret && req.headers.authorization !== `Bearer ${secret}`) {
     return res.status(401).json({ error: "unauthorized" });
   }

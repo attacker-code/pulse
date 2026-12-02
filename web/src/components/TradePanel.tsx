@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { useConnection, useWallet } from "@solana/wallet-adapter-react";
+import { useWalletModal } from "@solana/wallet-adapter-react-ui";
 import { PublicKey } from "@solana/web3.js";
 import type { RoundView, Side, PositionView } from "@shared/types";
 import { usd } from "@shared/format";
@@ -32,6 +33,7 @@ export function TradePanel({
 }) {
   const { connection } = useConnection();
   const wallet = useWallet();
+  const { setVisible } = useWalletModal();
   const [amount, setAmount] = useState("1");
   const [side, setSide] = useState<Side>("yes");
   const [busy, setBusy] = useState<null | "buy" | "claim" | "sell">(null);
@@ -83,7 +85,11 @@ export function TradePanel({
   }, [amt, side, open, round.marketPda, round.lEff, round.yesMint, round.noMint, wallet.publicKey, connection, config]);
 
   async function buy() {
-    if (!wallet.publicKey || !wallet.signTransaction) return onToast("Connect a wallet first", "error");
+    if (!wallet.publicKey) {
+      setVisible(true);
+      return;
+    }
+    if (!wallet.signTransaction) return onToast("This wallet cannot sign transactions", "error");
     if (amt <= 0) return onToast("Enter an amount", "error");
     if (round.lEff <= 0) return onToast("Round is initializing — try in a few seconds", "error");
     setBusy("buy");
