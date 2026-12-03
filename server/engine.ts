@@ -49,16 +49,15 @@ export function workerPubkey(): string | null {
   }
 }
 
-async function ensureSol(min = env.minSolToCreate): Promise<boolean> {
+async function ensureSol(min = env.minSolToCreate): Promise<number> {
   const pk = getClient().walletPubkey();
   const bal = await connection.getBalance(pk);
-  if (bal < min * LAMPORTS_PER_SOL) {
-    console.warn(
-      `[engine] worker ${pk.toBase58()} has ${(bal / LAMPORTS_PER_SOL).toFixed(4)} SOL (< ${min}) — pausing new rounds`,
-    );
-    return false;
+  const sol = bal / LAMPORTS_PER_SOL;
+  if (sol < min) {
+    console.warn(`[engine] worker ${pk.toBase58()} has ${sol.toFixed(4)} SOL (< ${min}) — pausing new rounds`);
+    return -1;
   }
-  return true;
+  return sol;
 }
 
 async function collateralBalance(): Promise<number> {
@@ -114,7 +113,13 @@ export async function ensureRound(roundId: number): Promise<RoundRecord | null> 
     engineState.skipped.set(roundId, "too late to open a market");
     return null;
   }
-  if (!(await ensureSol())) return null;
+  const solBal = await ensureSol();
+  if (solBal < 0) return null;
+  // Budget guard: below 1.5 SOL, halve the cadence to 30 minutes.
+  if (solBal < 1.5 && roundId % 2 !== 0) {
+    engineState.skipped.set(roundId, `30m cadence (low SOL ${solBal.toFixed(2)})`);
+    return null;
+  }
   await maybeTopUp();
   const usdc = await collateralBalance();
   if (usdc < env.seedUsdc) {
