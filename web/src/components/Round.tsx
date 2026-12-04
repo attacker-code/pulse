@@ -55,8 +55,8 @@ export function LiveRound({
       </div>
 
       <h2 className="relative mt-4 text-[26px] font-semibold leading-tight tracking-tight sm:text-[32px]">
-        SOL &gt; ${round.strikeUsd.toFixed(0)}{" "}
-        <span className="text-mute">at {utcLabel(round.endTs)}</span>
+        Will SOL be above <span className="text-lime">${round.strikeUsd.toFixed(0)}</span>{" "}
+        <span className="text-mute">at {utcLabel(round.endTs)}?</span>
       </h2>
 
       <div className="relative mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-dim">
@@ -73,12 +73,6 @@ export function LiveRound({
             pool <span className="num text-mute">{usd(round.poolUsdc)}</span>
           </span>
         )}
-        <span>·</span>
-        <span>
-          seed <span className="num text-mute">{usd(round.seedUsdc)}</span>
-        </span>
-        <span>·</span>
-        <span className="text-mute">settled from a 1-minute candle close</span>
       </div>
 
       <div className="relative mt-5 grid gap-5 sm:grid-cols-[1.05fr_1fr]">
@@ -101,7 +95,6 @@ export function LiveRound({
           </div>
           <div className="mt-1 flex justify-between text-[10px] text-dim">
             <span>opened {utcLabel(round.startTs)}</span>
-            <span>{hist.length > 1 ? `${hist.length} samples` : "live"}</span>
           </div>
         </div>
 
@@ -168,11 +161,6 @@ export function RoundCard({ r, onOpen }: { r: RoundView; onOpen: () => void }) {
           <span className="num">settled {usd(r.resolution.price)}</span>
         ) : (
           <span className="num">pool {usd(r.poolUsdc)}</span>
-        )}
-        {r.resolution ? (
-          <span className="text-dim">{utcLabel(r.endTs)}</span>
-        ) : (
-          <span>{r.secondsLeft > 0 ? countdown(r.secondsLeft) : "closed"}</span>
         )}
       </div>
     </button>

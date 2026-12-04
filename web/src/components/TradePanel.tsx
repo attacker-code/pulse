@@ -284,16 +284,12 @@ export function TradePanel({
         </span>
       </div>
 
-      <div className="text-center text-[10px] text-dim">
-        market order · fills at the AMM price · 2% fee
-      </div>
-
       <button
         onClick={getFunds}
         disabled={faucetBusy}
         className="w-full text-center text-[11px] text-lime/90 underline decoration-lime/30 underline-offset-2 hover:text-lime disabled:opacity-50"
       >
-        {faucetBusy ? "sending test funds…" : "Need test funds? Get 25 mUSDC (+ SOL for fees)"}
+        {faucetBusy ? "sending test funds…" : "Get 25 test mUSDC"}
       </button>
 
       <button

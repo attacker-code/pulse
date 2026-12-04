@@ -161,8 +161,8 @@ export default function App({ rpcUrl }: { rpcUrl: string }) {
               <span className="text-lime">every 15 minutes.</span>
             </h1>
             <p className="mt-4 max-w-md text-[14px] leading-relaxed text-mute">
-              Trade YES or NO on where SOL lands at the next quarter hour. A new strike every round, liquidity from the
-              pm-AMM, and settlement from a 1-minute candle close — not a committee.
+              Pick YES or NO on where SOL lands in 15 minutes. A new round every quarter hour,
+              settled automatically from the candle close.
             </p>
 
             <div className="mt-6 flex flex-wrap items-center gap-3">
@@ -182,16 +182,6 @@ export default function App({ rpcUrl }: { rpcUrl: string }) {
 
             <div className="mt-8 max-w-md">
               <StatsBar stats={stats} nextRoundAt={nextRoundAt} now={now} />
-            </div>
-
-            <div className="mt-6 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-dim">
-              <span>non-custodial</span>
-              <span className="text-line2">·</span>
-              <span>2% swap fee</span>
-              <span className="text-line2">·</span>
-              <span>no order book</span>
-              <span className="text-line2">·</span>
-              <span>settles on-chain</span>
             </div>
           </div>
 
@@ -236,12 +226,7 @@ export default function App({ rpcUrl }: { rpcUrl: string }) {
             <span className="text-mute">SOL/USD</span>
             <span className="num text-white">{spot ? usd(spot) : "—"}</span>
             <span className="text-line2">|</span>
-            <span>next strike in {nextRoundAt ? countdown(Math.max(0, nextRoundAt - now)) : "—"}</span>
-          </div>
-          <div className="hidden items-center gap-4 sm:flex">
-            <span>{stats ? `${stats.trades} ${stats.trades === 1 ? "trade" : "trades"}` : ""}</span>
-            <span>{stats ? `${stats.traders} ${stats.traders === 1 ? "trader" : "traders"}` : ""}</span>
-            <span className="text-mute">settlement: coinbase 1m close</span>
+            <span>next round in {nextRoundAt ? countdown(Math.max(0, nextRoundAt - now)) : "—"}</span>
           </div>
         </div>
 
@@ -249,7 +234,7 @@ export default function App({ rpcUrl }: { rpcUrl: string }) {
           <div className="mb-3 flex items-end justify-between">
             <div>
               <h2 className="text-sm font-semibold text-white">Recent rounds</h2>
-              <p className="mt-0.5 text-[11px] text-dim">Every round is a standalone pm-AMM market. Click to trade or claim.</p>
+              <p className="mt-0.5 text-[11px] text-dim">Click a round to see how it settled.</p>
             </div>
             <span className="text-[10px] uppercase tracking-widest text-dim">
               {history.length} {history.length === 1 ? "market" : "markets"}

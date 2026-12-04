@@ -7,17 +7,11 @@ import { Pill, Stat } from "./ui";
 import { Diagnostics } from "./Diagnostics";
 
 export function StatsBar({ stats, nextRoundAt, now }: { stats: Stats | null; nextRoundAt: number | null; now: number }) {
-  const nextIn = nextRoundAt ? Math.max(0, nextRoundAt - now) : null;
   return (
-    <div className="grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-4">
-      <Stat label="Rounds opened" value={stats ? stats.rounds.toString() : "—"} />
-      <Stat label="Volume" value={stats ? usdCompact(stats.volumeUsdc) : "—"} hint="indexed from chain" />
+    <div className="grid grid-cols-3 gap-x-6 gap-y-4">
+      <Stat label="Rounds" value={stats ? stats.rounds.toString() : "—"} />
+      <Stat label="Volume" value={stats ? usdCompact(stats.volumeUsdc) : "—"} />
       <Stat label="Traders" value={stats ? stats.traders.toString() : "—"} />
-      <Stat
-        label="Next round"
-        value={nextIn === null ? "—" : `${Math.floor(nextIn / 60)}:${String(nextIn % 60).padStart(2, "0")}`}
-        hint="new strike every 15m"
-      />
     </div>
   );
 }
@@ -112,18 +106,18 @@ export function HowItWorks() {
   const steps = [
     {
       n: "01",
-      t: "A new strike every 15 minutes",
-      d: "At :00, :15, :30 and :45 UTC a fresh market opens: will SOL be above the strike when the round closes?",
+      t: "A fresh market every 15 minutes",
+      d: "At :00, :15, :30 and :45 UTC: will SOL be above the strike?",
     },
     {
       n: "02",
-      t: "Trade YES or NO, instantly",
-      d: "Prices come from the pm-AMM, a prediction-market AMM whose liquidity losses stay uniform in price and time. No order book, no market maker to wait for.",
+      t: "Buy YES or NO in one click",
+      d: "Prices come from the pm-AMM. No order book, no waiting.",
     },
     {
       n: "03",
-      t: "Settled by a candle, not a committee",
-      d: "At expiry the winning side is the close of the 1-minute SOL-USD candle. The candle, its timestamp and the resolve transaction are published with every round.",
+      t: "Settled by a candle",
+      d: "The winner is the 1-minute candle close at expiry. Public and verifiable.",
     },
   ];
   return (
@@ -141,14 +135,12 @@ export function HowItWorks() {
       <div className="mt-5 rounded-xl border border-line bg-ink/40 p-4">
         <div className="flex flex-wrap items-center gap-2">
           <Pill tone="lime">pm-AMM</Pill>
-          <span className="text-sm font-semibold">Why short-dated markets need it</span>
+          <span className="text-sm font-semibold">Why 15 minutes works</span>
         </div>
         <p className="mt-2 max-w-3xl text-[12.5px] leading-relaxed text-mute">
-          Outcome tokens are worth $1 or $0, so their volatility collapses toward expiry. On a constant-product AMM, LPs
-          lose more and more to arbitrage as the clock runs out. The pm-AMM replaces that with a Gaussian invariant whose
-          liquidity decays as <span className="num text-white">L(t) = L₀·√(T−t)</span>, keeping expected losses uniform
-          whether the market is at 5% or 95% and whether 14 minutes or 14 seconds remain. Pulse runs a new market every
-          15 minutes — the exact regime where that property matters most.
+          Outcome tokens are worth $1 or $0, so a normal AMM bleeds liquidity near expiry. The pm-AMM scales liquidity
+          with <span className="num text-white">√(T−t)</span>, keeping LP losses uniform whether 14 minutes or 14
+          seconds remain. That is what makes a 15-minute market viable at all.
         </p>
         <div className="mt-3 flex flex-wrap gap-3 text-[11px] text-dim">
           <a className="underline decoration-line2 underline-offset-2 hover:text-white" href="https://predict-pm-amm.dev" target="_blank" rel="noreferrer">
@@ -157,8 +149,6 @@ export function HowItWorks() {
           <a className="underline decoration-line2 underline-offset-2 hover:text-white" href="https://www.paradigm.xyz/2024/11/pm-amm" target="_blank" rel="noreferrer">
             Paradigm paper ↗
           </a>
-          <span>·</span>
-          <span>2% swap fee, 50% to the market creator</span>
         </div>
       </div>
     </Panel>
