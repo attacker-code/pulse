@@ -149,9 +149,6 @@ export default function App({ rpcUrl }: { rpcUrl: string }) {
         <section className="grid gap-8 pb-8 pt-10 sm:pt-14 lg:grid-cols-[1.02fr_1.18fr] lg:items-center">
           <div className="rise">
             <div className="flex flex-wrap items-center gap-2">
-              <Pill tone="lime">
-                <span className="h-1.5 w-1.5 rounded-full bg-lime live-dot" /> live on devnet
-              </Pill>
               <Pill>15-minute rounds</Pill>
               <Pill>pm-AMM</Pill>
             </div>
